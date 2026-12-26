@@ -1,0 +1,278 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'mkmannaf2@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidPaymentMethod(m) {
+      return m in ['PhonePe', 'GPay', 'Paytm', 'Cash', 'UPI', 'Bank'];
+    }
+
+    function isValidIsoDate(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidPhone(p) {
+      return p is string && p.size() >= 8 && p.size() <= 20 && p.matches('^[0-9+\\-\\s]+$');
+    }
+
+    function isValidSubscriber(data) {
+      return data.keys().hasAll([
+          'name', 'phone', 'email', 'centerName', 'status',
+          'planDays', 'amountPaid', 'startDate', 'expiryDate',
+          'paymentMethod', 'paymentNote', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'phone', 'email', 'centerName', 'status',
+          'planDays', 'amountPaid', 'startDate', 'expiryDate',
+          'paymentMethod', 'paymentNote', 'linkedUid', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isValidPhone(data.phone) &&
+        data.email is string && data.email.size() <= 120 &&
+        data.centerName is string && data.centerName.size() <= 120 &&
+        data.status in ['active', 'pending', 'expired', 'suspended'] &&
+        data.planDays is number && data.planDays >= 1 && data.planDays <= 3650 &&
+        data.amountPaid is number && data.amountPaid >= 0 && data.amountPaid <= 100000 &&
+        isValidIsoDate(data.startDate) &&
+        isValidIsoDate(data.expiryDate) &&
+        isValidPaymentMethod(data.paymentMethod) &&
+        data.paymentNote is string && data.paymentNote.size() <= 250 &&
+        (!('linkedUid' in data) || (data.linkedUid is string && data.linkedUid.size() <= 128)) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriptionRequest(data) {
+      return data.keys().hasAll([
+          'uid', 'name', 'phone', 'email', 'centerName',
+          'paymentMethod', 'transactionRef', 'amount', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'phone', 'email', 'centerName',
+          'paymentMethod', 'transactionRef', 'amount', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isValidPhone(data.phone) &&
+        data.email is string && data.email.size() <= 120 &&
+        data.centerName is string && data.centerName.size() <= 120 &&
+        isValidPaymentMethod(data.paymentMethod) &&
+        data.transactionRef is string && data.transactionRef.size() <= 120 &&
+        data.amount is number && data.amount >= 1 && data.amount <= 10000 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll([
+          'subscriberId', 'subscriberName', 'phone', 'amount',
+          'daysAdded', 'paymentMethod', 'note', 'paidOn', 'recordedBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'subscriberId', 'subscriberName', 'phone', 'amount',
+          'daysAdded', 'paymentMethod', 'note', 'paidOn', 'recordedBy', 'createdAt'
+        ]) &&
+        isValidId(data.subscriberId) &&
+        data.subscriberName is string && data.subscriberName.size() >= 1 && data.subscriberName.size() <= 100 &&
+        data.phone is string && data.phone.size() <= 20 &&
+        data.amount is number && data.amount >= 0 && data.amount <= 100000 &&
+        data.daysAdded is number && data.daysAdded >= 1 && data.daysAdded <= 3650 &&
+        isValidPaymentMethod(data.paymentMethod) &&
+        data.note is string && data.note.size() <= 250 &&
+        isValidIsoDate(data.paidOn) &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    // Admins collection — strictly bootstrapped/admin controlled
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (adminId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isBootstrappedAdmin() && isValidId(adminId);
+    }
+
+    // Manually registered subscribers — strict PII isolation
+    match /subscribers/{subscriberId} {
+      allow get: if isSignedIn() && isValidId(subscriberId) && (
+        isAdmin() ||
+        (isVerified() && existing().email == request.auth.token.email) ||
+        existing().linkedUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (isVerified() && resource.data.email == request.auth.token.email) ||
+        resource.data.linkedUid == request.auth.uid
+      );
+      allow create: if isAdmin() &&
+        isValidId(subscriberId) &&
+        isValidSubscriber(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(subscriberId) &&
+        isValidSubscriber(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'phone', 'email', 'centerName', 'status',
+          'planDays', 'amountPaid', 'startDate', 'expiryDate',
+          'paymentMethod', 'paymentNote', 'linkedUid', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(subscriberId);
+    }
+
+    // Manual payment activation requests submitted by verified users
+    match /subscriptionRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        isAdmin() || existing().uid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.uid == request.auth.uid
+      );
+      allow create: if isVerified() &&
+        isValidId(requestId) &&
+        isValidSubscriptionRequest(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        isValidSubscriptionRequest(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        existing().status == 'pending';
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    function isValidSafeUrl(u) {
+      return u is string && u.size() <= 250 && (
+        u == '' ||
+        u.matches('^https://[^\\s]+$') ||
+        u.matches('^http://[^\\s]+$') ||
+        u.matches('^tel:[0-9+\\-\\s]+$') ||
+        u.matches('^mailto:[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+      );
+    }
+
+    function isValidSiteBanner(data) {
+      return data.keys().hasAll([
+          'enabled', 'message', 'type', 'marquee', 'linkLabel', 'linkUrl', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'enabled', 'message', 'type', 'marquee', 'linkLabel', 'linkUrl', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.enabled is bool &&
+        data.message is string && data.message.size() <= 300 &&
+        data.type in ['info', 'success', 'warning', 'urgent'] &&
+        data.marquee is bool &&
+        data.linkLabel is string && data.linkLabel.size() <= 40 &&
+        isValidSafeUrl(data.linkUrl) &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    // Manual payment ledger — admin only
+    match /payments/{paymentId} {
+      allow get: if isAdmin() && isValidId(paymentId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(paymentId) &&
+        isValidPaymentRecord(incoming()) &&
+        incoming().recordedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    function isValidWorkLog(data) {
+      return data.keys().hasAll([
+          'uid', 'subscriberId', 'userName', 'phone',
+          'tool', 'actionLabel', 'count', 'workedOn', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'subscriberId', 'userName', 'phone',
+          'tool', 'actionLabel', 'count', 'workedOn', 'createdAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        isValidId(data.subscriberId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        data.phone is string && data.phone.size() <= 20 &&
+        data.tool in [
+          'passport_photo', 'bg_remove', 'photo_enhance',
+          'farmer_pvc', 'pvc_crop', 'pdf_tool', 'template', 'other'
+        ] &&
+        data.actionLabel is string && data.actionLabel.size() >= 1 && data.actionLabel.size() <= 80 &&
+        data.count is number && data.count >= 1 && data.count <= 100 &&
+        isValidIsoDate(data.workedOn) &&
+        data.createdAt is timestamp;
+    }
+
+    // Global top notice banner — public get for single known doc, admin-only write
+    match /siteConfig/{docId} {
+      allow get: if docId == 'banner';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        docId == 'banner' &&
+        isValidSiteBanner(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && docId == 'banner';
+    }
+
+    // Append-only customer work count logs — zero files/photos stored
+    match /workLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        isAdmin() || existing().uid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.uid == request.auth.uid
+      );
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        isValidWorkLog(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+  }
+}
