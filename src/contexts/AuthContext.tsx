@@ -9,7 +9,6 @@ import {
   backupSnapshotToFirestore,
   isFirebaseAdminEmail,
   loadSnapshotFromFirestore,
-  scheduleAutoCloudBackup,
   StoreSnapshot,
 } from '../lib/cloudVault';
 import {
@@ -20,7 +19,6 @@ import {
   getSubscriberByIdClient,
   importLocalSnapshot,
   loginCustomerClient,
-  setupLocalAdmin,
   verifyLocalAdminLogin,
 } from '../lib/clientStore';
 import { SubscriberRecord, WorkToolKey, effectiveSubscriberStatus } from '../lib/types';
@@ -50,7 +48,6 @@ interface AuthContextValue {
   customerLoginOpen: boolean;
   setCustomerLoginOpen: (open: boolean) => void;
   refreshAdminStatus: () => Promise<AdminSetupStatus>;
-  setupAdmin: (id: string, password: string) => Promise<void>;
   loginAdmin: (id: string, password: string) => Promise<void>;
   loginAndRestoreWithGoogle: () => Promise<{
     restoredAdminCred: boolean;
@@ -91,21 +88,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAdminStatus(data);
     setAuthReady(true);
   }, []);
-
-  const setupAdmin = async (id: string, password: string) => {
-    setAuthLoading(true);
-    setAuthError(null);
-    try {
-      const adminId = await setupLocalAdmin(id, password);
-      setAuthToken(`local-admin:${adminId}`);
-      setSubscriber(null);
-      setUser({ id: adminId, name: adminId, role: 'admin' });
-      setAdminStatus({ configured: true, source: 'claimed' });
-      scheduleAutoCloudBackup();
-    } finally {
-      setAuthLoading(false);
-    }
-  };
 
   const loginAdmin = async (id: string, password: string) => {
     setAuthLoading(true);
@@ -269,7 +251,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         customerLoginOpen,
         setCustomerLoginOpen,
         refreshAdminStatus,
-        setupAdmin,
         loginAdmin,
         loginAndRestoreWithGoogle,
         changeAdminCredentials,

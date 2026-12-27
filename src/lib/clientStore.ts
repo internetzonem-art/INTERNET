@@ -419,26 +419,6 @@ export function getLocalAdminStatus(): { configured: boolean; source: 'claimed' 
   return { configured, source: configured ? 'claimed' : 'none' };
 }
 
-export async function setupLocalAdmin(id: string, password: string): Promise<string> {
-  const trimmedId = id.trim();
-  if (trimmedId.length < 2 || trimmedId.length > 64) {
-    throw new Error('অ্যাডমিন আইডি কমপক্ষে ২ অক্ষরের হতে হবে।');
-  }
-  if (password.length < 6) {
-    throw new Error('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
-  }
-  const { salt, hash } = await hashPasswordClient(password);
-  const store = readStore();
-  store.adminCred = {
-    id: trimmedId,
-    salt,
-    hash,
-    updatedAt: new Date().toISOString(),
-  };
-  writeStore(store);
-  return trimmedId;
-}
-
 export async function verifyLocalAdminLogin(id: string, password: string): Promise<string> {
   const trimmedId = id.trim();
   const cred = readStore().adminCred;

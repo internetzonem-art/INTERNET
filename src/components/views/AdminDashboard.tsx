@@ -91,7 +91,7 @@ interface CreatedCustomerSummary {
 }
 
 export function AdminDashboard() {
-  const { user, isAdmin, logout, adminStatus, refreshAdminStatus } = useAuth();
+  const { user, isAdmin, logout, refreshAdminStatus } = useAuth();
   const [tab, setTab] = useState<AdminTab>('users');
   const [subscribers, setSubscribers] = useState<SubscriberRecord[]>([]);
   const [requests, setRequests] = useState<SubscriptionRequestRecord[]>([]);
@@ -287,7 +287,7 @@ export function AdminDashboard() {
   };
 
   if (!user) {
-    return <AdminPasswordLogin needsSetup={!adminStatus.configured} />;
+    return <AdminPasswordLogin />;
   }
 
   if (!isAdmin) {
@@ -746,15 +746,10 @@ export function AdminDashboard() {
   );
 }
 
-function AdminPasswordLogin({
-  needsSetup,
-}: {
-  needsSetup: boolean;
-}) {
-  const { loginAdmin, setupAdmin, loginAndRestoreWithGoogle, authLoading } = useAuth();
+function AdminPasswordLogin() {
+  const { loginAdmin, loginAndRestoreWithGoogle, authLoading } = useAuth();
   const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPwd, setConfirmPwd] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -770,20 +765,8 @@ function AdminPasswordLogin({
       setErrorMsg('পাসওয়ার্ড দিন।');
       return;
     }
-    if (needsSetup && password.length < 6) {
-      setErrorMsg('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
-      return;
-    }
-    if (needsSetup && password !== confirmPwd) {
-      setErrorMsg('দুইবার দেওয়া পাসওয়ার্ড মিলছে না।');
-      return;
-    }
     try {
-      if (needsSetup) {
-        await setupAdmin(id, password);
-      } else {
-        await loginAdmin(id, password);
-      }
+      await loginAdmin(id, password);
     } catch (err) {
       setErrorMsg(
         err instanceof Error && err.message
@@ -801,7 +784,7 @@ function AdminPasswordLogin({
       setErrorMsg(
         err instanceof Error && err.message
           ? err.message
-          : 'Google দিয়ে রিকভার করা যায়নি।'
+          : 'Google দিয়ে সাইন ইন করা যায়নি।'
       );
     }
   };
@@ -810,15 +793,11 @@ function AdminPasswordLogin({
     <div className="bg-white border border-green-200 rounded-2xl p-6 sm:p-8 max-w-md mx-auto space-y-5 shadow-sm">
       <div className="text-center space-y-2">
         <div className="w-12 h-12 rounded-xl bg-green-100 border border-green-300 text-green-800 mx-auto flex items-center justify-center">
-          {needsSetup ? <ShieldCheck className="w-6 h-6" /> : <KeyRound className="w-6 h-6" />}
+          <KeyRound className="w-6 h-6" />
         </div>
-        <h2 className="text-xl font-bold text-slate-900">
-          {needsSetup ? 'প্রথমবার অ্যাডমিন সেটআপ' : 'অ্যাডমিন প্যানেল লগইন'}
-        </h2>
+        <h2 className="text-xl font-bold text-slate-900">অ্যাডমিন প্যানেল লগইন</h2>
         <p className="text-xs sm:text-sm text-slate-600">
-          {needsSetup
-            ? 'আপনার অ্যাডমিন আইডি ও পাসওয়ার্ড সেট করুন অথবা নিচের বাটনে Google দিয়ে পুরনো ক্লাউড ডেটা ফেরত আনুন।'
-            : 'কাস্টমার আইডি, কাজের হিসাব ও নোটিশ ব্যানার পরিচালনা করতে লগইন করুন।'}
+          কাস্টমার আইডি, কাজের হিসাব ও নোটিশ ব্যানার পরিচালনা করতে লগইন করুন।
         </p>
       </div>
 
@@ -837,18 +816,15 @@ function AdminPasswordLogin({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">
-            {needsSetup ? 'নতুন পাসওয়ার্ড (৬+ অক্ষর)' : 'পাসওয়ার্ড'}
-          </label>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">পাসওয়ার্ড</label>
           <div className="relative">
             <input
               type={showPwd ? 'text' : 'password'}
-              autoComplete={needsSetup ? 'new-password' : 'current-password'}
+              autoComplete="current-password"
               required
-              minLength={needsSetup ? 6 : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={needsSetup ? 'পছন্দের পাসওয়ার্ড লিখুন' : 'আপনার অ্যাডমিন পাসওয়ার্ড দিন'}
+              placeholder="আপনার অ্যাডমিন পাসওয়ার্ড দিন"
               className="w-full pl-3 pr-10 py-2.5 text-sm border border-slate-200 rounded-lg focus:border-green-600 outline-none"
             />
             <button
@@ -862,24 +838,6 @@ function AdminPasswordLogin({
           </div>
         </div>
 
-        {needsSetup && (
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              পাসওয়ার্ড নিশ্চিত করুন
-            </label>
-            <input
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={6}
-              value={confirmPwd}
-              onChange={(e) => setConfirmPwd(e.target.value)}
-              placeholder="একই পাসওয়ার্ড আবার লিখুন"
-              className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-lg focus:border-green-600 outline-none"
-            />
-          </div>
-        )}
-
         {errorMsg && (
           <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
             {errorMsg}
@@ -891,11 +849,7 @@ function AdminPasswordLogin({
           disabled={authLoading}
           className="w-full py-2.5 text-sm font-bold bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-slate-300"
         >
-          {authLoading
-            ? 'যাচাই হচ্ছে...'
-            : needsSetup
-            ? 'অ্যাডমিন সেট ও লগইন করুন'
-            : 'অ্যাডমিন লগইন'}
+          {authLoading ? 'যাচাই হচ্ছে...' : 'অ্যাডমিন লগইন'}
         </button>
       </form>
 
@@ -910,7 +864,7 @@ function AdminPasswordLogin({
           Google দিয়ে লগইন ও ক্লাউড ডেটা ফেরত আনুন
         </button>
         <p className="text-[11px] text-slate-500">
-          আপডেট হলে পাসওয়ার্ড বা ইউজার তালিকা ফিরিয়ে আনতে মালিকের ভেরিফায়েড Google অ্যাকাউন্ট দিয়ে সাইন ইন করুন।
+          মালিকের ভেরিফায়েড Google অ্যাকাউন্ট দিয়ে সরাসরি সাইন ইন করুন।
         </p>
       </div>
     </div>
