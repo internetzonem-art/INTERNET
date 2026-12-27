@@ -22,69 +22,21 @@
       "description": "Manually registered Internetzone user record with 30-day manual subscription status. No PDFs or photos are stored here.",
       "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "phone": {
-          "type": "string",
-          "minLength": 8,
-          "maxLength": 20,
-          "pattern": "^[0-9+\\-\\s]+$"
-        },
-        "email": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "centerName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "status": {
-          "type": "string",
-          "enum": ["active", "pending", "expired", "suspended"]
-        },
-        "planDays": {
-          "type": "number"
-        },
-        "amountPaid": {
-          "type": "number"
-        },
-        "startDate": {
-          "type": "string",
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-          "maxLength": 10
-        },
-        "expiryDate": {
-          "type": "string",
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-          "maxLength": 10
-        },
-        "paymentMethod": {
-          "type": "string",
-          "enum": ["PhonePe", "GPay", "Paytm", "Cash", "UPI", "Bank"]
-        },
-        "paymentNote": {
-          "type": "string",
-          "maxLength": 250
-        },
-        "linkedUid": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "createdBy": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 20, "pattern": "^[0-9+\\-\\s]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "centerName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "pending", "expired", "suspended"] },
+        "planDays": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "startDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "expiryDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "paymentMethod": { "type": "string", "enum": ["PhonePe", "GPay", "Paytm", "Cash", "UPI", "Bank"] },
+        "paymentNote": { "type": "string", "maxLength": 250 },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "name",
@@ -108,52 +60,17 @@
       "description": "Manual payment activation or renewal request submitted by a signed-in user. Contains only text metadata, no files.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "phone": {
-          "type": "string",
-          "minLength": 8,
-          "maxLength": 20,
-          "pattern": "^[0-9+\\-\\s]+$"
-        },
-        "email": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "centerName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "paymentMethod": {
-          "type": "string",
-          "enum": ["PhonePe", "GPay", "Paytm", "Cash", "UPI", "Bank"]
-        },
-        "transactionRef": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "amount": {
-          "type": "number"
-        },
-        "status": {
-          "type": "string",
-          "enum": ["pending", "approved", "rejected"]
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 20, "pattern": "^[0-9+\\-\\s]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "centerName": { "type": "string", "maxLength": 120 },
+        "paymentMethod": { "type": "string", "enum": ["PhonePe", "GPay", "Paytm", "Cash", "UPI", "Bank"] },
+        "transactionRef": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "uid",
@@ -174,46 +91,16 @@
       "description": "Manual subscription payment ledger entry recorded by Admin.",
       "type": "object",
       "properties": {
-        "subscriberId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "subscriberName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "phone": {
-          "type": "string",
-          "maxLength": 20
-        },
-        "amount": {
-          "type": "number"
-        },
-        "daysAdded": {
-          "type": "number"
-        },
-        "paymentMethod": {
-          "type": "string",
-          "enum": ["PhonePe", "GPay", "Paytm", "Cash", "UPI", "Bank"]
-        },
-        "note": {
-          "type": "string",
-          "maxLength": 250
-        },
-        "paidOn": {
-          "type": "string",
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-          "maxLength": 10
-        },
-        "recordedBy": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "subscriberId": { "type": "string", "maxLength": 128 },
+        "subscriberName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "amount": { "type": "number" },
+        "daysAdded": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["PhonePe", "GPay", "Paytm", "Cash", "UPI", "Bank"] },
+        "note": { "type": "string", "maxLength": 250 },
+        "paidOn": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "recordedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "subscriberId",
@@ -233,51 +120,20 @@
       "description": "Global announcement banner displayed at the top of the app, controlled exclusively by Admin.",
       "type": "object",
       "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "message": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "type": {
-          "type": "string",
-          "enum": ["info", "success", "warning", "urgent"]
-        },
-        "marquee": {
-          "type": "boolean"
-        },
-        "linkLabel": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "linkUrl": {
-          "type": "string",
-          "maxLength": 250
-        },
-        "updatedBy": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "enabled": { "type": "boolean" },
+        "message": { "type": "string", "maxLength": 300 },
+        "type": { "type": "string", "enum": ["info", "success", "warning", "urgent"] },
+        "marquee": { "type": "boolean" },
+        "linkLabel": { "type": "string", "maxLength": 40 },
+        "linkUrl": { "type": "string", "maxLength": 250 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "enabled",
-        "message",
-        "type",
-        "marquee",
-        "linkLabel",
-        "linkUrl",
-        "updatedBy",
-        "updatedAt"
-      ]
+      "required": ["enabled", "message", "type", "marquee", "linkLabel", "linkUrl", "updatedBy", "updatedAt"]
     },
     "WorkLog": {
       "title": "WorkLog",
-      "description": "Lightweight append-only work count record (metadata only — zero PDFs or photos) so Admin can track how many jobs each user completed.",
+      "description": "Lightweight append-only work count record (metadata only — zero PDFs or photos).",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
@@ -286,33 +142,61 @@
         "phone": { "type": "string", "maxLength": 20 },
         "tool": {
           "type": "string",
-          "enum": [
-            "passport_photo",
-            "bg_remove",
-            "photo_enhance",
-            "farmer_pvc",
-            "pvc_crop",
-            "pdf_tool",
-            "template",
-            "other"
-          ]
+          "enum": ["passport_photo", "bg_remove", "photo_enhance", "farmer_pvc", "pvc_crop", "pdf_tool", "template", "other"]
         },
         "actionLabel": { "type": "string", "maxLength": 80 },
         "count": { "type": "number" },
         "workedOn": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "uid",
-        "subscriberId",
-        "userName",
-        "phone",
-        "tool",
-        "actionLabel",
-        "count",
-        "workedOn",
-        "createdAt"
-      ]
+      "required": ["uid", "subscriberId", "userName", "phone", "tool", "actionLabel", "count", "workedOn", "createdAt"]
+    },
+    "AppVaultDoc": {
+      "title": "AppVaultDoc",
+      "description": "Admin-only cloud vault documents holding scrypt-hashed admin credentials, site settings (banner/portals/forms/guides), and sync metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "salt": { "type": "string", "maxLength": 64 },
+        "hash": { "type": "string", "maxLength": 256 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "lastBackupAt": { "type": "string", "maxLength": 64 },
+        "syncedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["syncedBy"]
+    },
+    "VaultSubscriber": {
+      "title": "VaultSubscriber",
+      "description": "Admin-only cloud backup of a subscriber record including scrypt password hash and salt (never plaintext).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "status": { "type": "string", "enum": ["active", "pending", "expired", "suspended"] },
+        "expiryDate": { "type": "string", "maxLength": 10 },
+        "passwordSalt": { "type": "string", "maxLength": 64 },
+        "passwordHash": { "type": "string", "maxLength": 256 },
+        "syncedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "name", "phone", "status", "syncedBy"]
+    },
+    "VaultAdBanner": {
+      "title": "VaultAdBanner",
+      "description": "Admin-only cloud backup of a homepage promotional ad banner slide (per-document so images stay well under 1 MiB).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "enabled": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 100 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "imageUrl": { "type": "string", "maxLength": 450000 },
+        "ctaLabel": { "type": "string", "maxLength": 40 },
+        "ctaUrl": { "type": "string", "maxLength": 250 },
+        "theme": { "type": "string", "enum": ["lime", "blue", "amber", "slate"] },
+        "syncedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "enabled", "syncedBy"]
     }
   },
   "firestore": {
@@ -339,6 +223,30 @@
     "/workLogs/{logId}": {
       "schema": { "$ref": "#/entities/WorkLog" },
       "description": "Append-only per-user work count logs visible to admins and the owning customer."
+    },
+    "/appVault/{docId}": {
+      "schema": { "$ref": "#/entities/AppVaultDoc" },
+      "description": "Admin-only cloud backup vault containing hashed admin credentials (adminCred), site settings (siteSettings), and sync metadata (meta)."
+    },
+    "/vaultSubscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/VaultSubscriber" },
+      "description": "Admin-only cloud backup of customer records including scrypt password hashes."
+    },
+    "/vaultRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/SubscriptionRequest" },
+      "description": "Admin-only cloud backup of customer activation requests."
+    },
+    "/vaultPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Admin-only cloud backup of payment ledger records."
+    },
+    "/vaultWorkLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WorkLog" },
+      "description": "Admin-only cloud backup of customer work count logs."
+    },
+    "/vaultAdBanners/{adId}": {
+      "schema": { "$ref": "#/entities/VaultAdBanner" },
+      "description": "Admin-only cloud backup of homepage promotional ad banners."
     }
   }
 }

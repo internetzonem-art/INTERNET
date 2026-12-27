@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
+  Cloud,
+  CloudOff,
+  Download,
   Edit3,
   Eye,
   EyeOff,
@@ -14,15 +17,32 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  Upload,
   UserPlus,
   X,
 } from 'lucide-react';
+import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import {
+  ADMIN_EMAIL,
   CONTACT_PHONE,
   PLAN_DAYS,
   PLAN_PRICE,
+  auth,
+  logOutFirebase,
   normalizePhoneDigits,
+  signInWithGoogle,
 } from '../../lib/firebase';
+import {
+  CloudVaultSummary,
+  StoreSnapshot,
+  backupSnapshotToFirestore,
+  deleteCloudSubscriber,
+  downloadBackupJson,
+  getCloudSummary,
+  isFirebaseAdminEmail,
+  loadSnapshotFromFirestore,
+  scheduleAutoCloudBackup,
+} from '../../lib/cloudVault';
 import { apiRequest } from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { BANNER_STYLE_MAP, NoticeBannerBar } from '../TopNoticeBanner';
@@ -211,6 +231,7 @@ export function AdminDashboard() {
       await apiRequest(`/api/admin/customers/${encodeURIComponent(sub.id)}/renew`, {
         method: 'POST',
       });
+      scheduleAutoCloudBackup();
       await loadAll();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'রিনিউ করা যায়নি।');
@@ -224,6 +245,7 @@ export function AdminDashboard() {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
+      scheduleAutoCloudBackup();
       await loadAll();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'স্ট্যাটাস আপডেট করা যায়নি।');
@@ -236,6 +258,8 @@ export function AdminDashboard() {
       await apiRequest(`/api/admin/customers/${encodeURIComponent(sub.id)}`, {
         method: 'DELETE',
       });
+      void deleteCloudSubscriber(sub.id).catch(() => {});
+      scheduleAutoCloudBackup();
       await loadAll();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'ইউজার ডিলিট করা যায়নি।');
@@ -248,6 +272,7 @@ export function AdminDashboard() {
       await apiRequest(`/api/admin/requests/${encodeURIComponent(req.id)}/approve`, {
         method: 'POST',
       });
+      scheduleAutoCloudBackup();
       await loadAll();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'রিকোয়েস্ট Approve করা যায়নি।');
@@ -260,6 +285,7 @@ export function AdminDashboard() {
       await apiRequest(`/api/admin/requests/${encodeURIComponent(req.id)}/reject`, {
         method: 'POST',
       });
+      scheduleAutoCloudBackup();
       await loadAll();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'রিকোয়েস্ট Reject করা যায়নি।');
@@ -673,7 +699,7 @@ export function AdminDashboard() {
           <HomeAdBannerManager />
         </div>
       ) : tab === 'settings' ? (
-        <AdminSecuritySettings />
+        <AdminSecuritySettings onRestored={() => void loadAll()} />
       ) : (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           {payments.length === 0 ? (
@@ -731,7 +757,7 @@ function AdminPasswordLogin({
 }: {
   needsSetup: boolean;
 }) {
-  const { loginAdmin, setupAdmin, authLoading } = useAuth();
+  const { loginAdmin, setupAdmin, loginAndRestoreWithGoogle, authLoading } = useAuth();
   const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPwd, setConfirmPwd] = useState('');
@@ -746,7 +772,11 @@ function AdminPasswordLogin({
       setErrorMsg('অ্যাডমিন আইডি দিন।');
       return;
     }
-    if (password.length < 6) {
+    if (!password.trim()) {
+      setErrorMsg('পাসওয়ার্ড দিন।');
+      return;
+    }
+    if (needsSetup && password.length < 6) {
       setErrorMsg('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
       return;
     }
@@ -769,6 +799,19 @@ function AdminPasswordLogin({
     }
   };
 
+  const handleGoogleRecover = async () => {
+    setErrorMsg('');
+    try {
+      await loginAndRestoreWithGoogle();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Google দিয়ে রিকভার করা যায়নি।'
+      );
+    }
+  };
+
   return (
     <div className="bg-white border border-green-200 rounded-2xl p-6 sm:p-8 max-w-md mx-auto space-y-5 shadow-sm">
       <div className="text-center space-y-2">
@@ -780,7 +823,7 @@ function AdminPasswordLogin({
         </h2>
         <p className="text-xs sm:text-sm text-slate-600">
           {needsSetup
-            ? 'কোনো Firebase লগইন লাগবে না। আপনার অ্যাডমিন আইডি ও পছন্দের পাসওয়ার্ড একবার সেট করলেই সরাসরি চালু হয়ে যাবে।'
+            ? 'আপনার অ্যাডমিন আইডি ও পাসওয়ার্ড সেট করুন অথবা নিচের বাটনে Google দিয়ে পুরনো ক্লাউড ডেটা ফেরত আনুন।'
             : 'কাস্টমার আইডি, কাজের হিসাব ও নোটিশ ব্যানার পরিচালনা করতে লগইন করুন।'}
         </p>
       </div>
@@ -808,7 +851,7 @@ function AdminPasswordLogin({
               type={showPwd ? 'text' : 'password'}
               autoComplete={needsSetup ? 'new-password' : 'current-password'}
               required
-              minLength={6}
+              minLength={needsSetup ? 6 : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={needsSetup ? 'পছন্দের পাসওয়ার্ড লিখুন' : 'আপনার অ্যাডমিন পাসওয়ার্ড দিন'}
@@ -861,6 +904,21 @@ function AdminPasswordLogin({
             : 'অ্যাডমিন লগইন'}
         </button>
       </form>
+
+      <div className="pt-4 border-t border-slate-100 space-y-2 text-center">
+        <button
+          type="button"
+          onClick={() => void handleGoogleRecover()}
+          disabled={authLoading}
+          className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold bg-green-50 text-green-900 border border-green-300 rounded-lg hover:bg-green-100 disabled:opacity-60 transition-colors"
+        >
+          <Cloud className="w-4 h-4 text-green-700" />
+          Google দিয়ে লগইন ও ক্লাউড ডেটা ফেরত আনুন
+        </button>
+        <p className="text-[11px] text-slate-500">
+          আপডেট হলে পাসওয়ার্ড বা ইউজার তালিকা ফিরিয়ে আনতে মালিকের ভেরিফায়েড Google অ্যাকাউন্ট দিয়ে সাইন ইন করুন।
+        </p>
+      </div>
     </div>
   );
 }
@@ -1063,6 +1121,7 @@ function NoticeBannerManager({
       setMessage(trimmedMsg);
       onSaved(res.banner);
       window.dispatchEvent(new Event('iz-banner-updated'));
+      scheduleAutoCloudBackup();
       setStatusMsg({
         kind: 'ok',
         text: nextEnabled
@@ -1331,6 +1390,7 @@ function SubscriberFormModal({
             ? { name: name.trim(), phone: normalizedPhone, expiryDate, passwordChanged: true }
             : undefined
         );
+        scheduleAutoCloudBackup();
       } else {
         await apiRequest('/api/admin/customers', {
           method: 'POST',
@@ -1350,6 +1410,7 @@ function SubscriberFormModal({
           }),
         });
         await onSaved({ name: name.trim(), phone: normalizedPhone, expiryDate });
+        scheduleAutoCloudBackup();
       }
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'সেভ করা যায়নি।');
@@ -1496,7 +1557,7 @@ function SubscriberFormModal({
   );
 }
 
-function AdminSecuritySettings() {
+function AdminSecuritySettings({ onRestored }: { onRestored: () => void }) {
   const { user, changeAdminCredentials, authLoading } = useAuth();
   const [newId, setNewId] = useState(user?.id || 'INTERNETZONE');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -1559,131 +1620,416 @@ function AdminSecuritySettings() {
   };
 
   return (
-    <div className="bg-white border border-green-200 rounded-2xl p-6 max-w-xl space-y-5">
-      <div className="flex items-start gap-3">
-        <div className="w-10 h-10 rounded-xl bg-green-100 border border-green-300 text-green-800 flex items-center justify-center shrink-0">
-          <KeyRound className="w-5 h-5" />
-        </div>
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">অ্যাডমিন আইডি ও পাসওয়ার্ড পরিবর্তন</h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            বর্তমান লগইন আইডি:{' '}
-            <span className="font-mono font-semibold text-green-900">{user?.id || '—'}</span>
-          </p>
-        </div>
-      </div>
-
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">
-            নতুন অ্যাডমিন আইডি
-          </label>
-          <input
-            type="text"
-            required
-            value={newId}
-            onChange={(e) => setNewId(e.target.value)}
-            placeholder="INTERNETZONE"
-            className="w-full px-3 py-2.5 text-sm font-mono uppercase border border-slate-200 rounded-lg focus:border-green-600 outline-none"
-          />
-          <p className="text-[11px] text-slate-500 mt-1">
-            ইংরেজি বড় হাতের অক্ষর, সংখ্যা, _ বা - ব্যবহার করুন (যেমন: INTERNETZONE)।
-          </p>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">
-            বর্তমান পাসওয়ার্ড *
-          </label>
-          <div className="relative">
-            <input
-              type={showCurrent ? 'text' : 'password'}
-              autoComplete="current-password"
-              required
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="আপনার বর্তমান পাসওয়ার্ড লিখুন"
-              className="w-full pl-3 pr-10 py-2.5 text-sm border border-slate-200 rounded-lg focus:border-green-600 outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => setShowCurrent((v) => !v)}
-              aria-label={showCurrent ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
-            >
-              {showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+      <div className="bg-white border border-green-200 rounded-2xl p-6 space-y-5">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-green-100 border border-green-300 text-green-800 flex items-center justify-center shrink-0">
+            <KeyRound className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">অ্যাডমিন আইডি ও পাসওয়ার্ড পরিবর্তন</h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              বর্তমান লগইন আইডি:{' '}
+              <span className="font-mono font-semibold text-green-900">{user?.id || '—'}</span>
+            </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              নতুন পাসওয়ার্ড (৬+ অক্ষর)
+              নতুন অ্যাডমিন আইডি
+            </label>
+            <input
+              type="text"
+              required
+              value={newId}
+              onChange={(e) => setNewId(e.target.value)}
+              placeholder="INTERNETZONE"
+              className="w-full px-3 py-2.5 text-sm font-mono uppercase border border-slate-200 rounded-lg focus:border-green-600 outline-none"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              ইংরেজি বড় হাতের অক্ষর, সংখ্যা, _ বা - ব্যবহার করুন (যেমন: INTERNETZONE)।
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              বর্তমান পাসওয়ার্ড *
             </label>
             <div className="relative">
               <input
-                type={showNew ? 'text' : 'password'}
-                autoComplete="new-password"
-                minLength={newPassword ? 6 : undefined}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="বদলাতে চাইলে লিখুন"
+                type={showCurrent ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="আপনার বর্তমান পাসওয়ার্ড লিখুন"
                 className="w-full pl-3 pr-10 py-2.5 text-sm border border-slate-200 rounded-lg focus:border-green-600 outline-none"
               />
               <button
                 type="button"
-                onClick={() => setShowNew((v) => !v)}
-                aria-label={showNew ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                onClick={() => setShowCurrent((v) => !v)}
+                aria-label={showCurrent ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
               >
-                {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                নতুন পাসওয়ার্ড (৬+ অক্ষর)
+              </label>
+              <div className="relative">
+                <input
+                  type={showNew ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  minLength={newPassword ? 6 : undefined}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="বদলাতে চাইলে লিখুন"
+                  className="w-full pl-3 pr-10 py-2.5 text-sm border border-slate-200 rounded-lg focus:border-green-600 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNew((v) => !v)}
+                  aria-label={showNew ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                >
+                  {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                নতুন পাসওয়ার্ড নিশ্চিত করুন
+              </label>
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="একই পাসওয়ার্ড আবার লিখুন"
+                className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-lg focus:border-green-600 outline-none"
+              />
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            শুধু অ্যাডমিন আইডি বদলাতে চাইলে নতুন পাসওয়ার্ড ঘরগুলো খালি রেখে সেভ করুন। সব পাসওয়ার্ড এনক্রিপ্টেড (hashed) অবস্থায় সুরক্ষিত থাকে।
+          </p>
+
+          {errorMsg && (
+            <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {errorMsg}
+            </div>
+          )}
+          {successMsg && (
+            <div className="text-xs text-green-900 bg-green-50 border border-green-300 rounded-lg px-3 py-2 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-green-700 shrink-0" />
+              <span>{successMsg}</span>
+            </div>
+          )}
+
+          <div className="pt-1">
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-bold bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-slate-300 transition-colors"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              {authLoading ? 'সেভ হচ্ছে...' : 'আইডি / পাসওয়ার্ড সেভ করুন'}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <CloudBackupVaultCard onRestored={onRestored} />
+    </div>
+  );
+}
+
+function CloudBackupVaultCard({ onRestored }: { onRestored: () => void }) {
+  const [fbUser, setFbUser] = useState<FirebaseUser | null>(auth.currentUser);
+  const [summary, setSummary] = useState<CloudVaultSummary | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setFbUser(u);
+    });
+    return unsub;
+  }, []);
+
+  const isVerifiedOwner = Boolean(fbUser?.emailVerified && isFirebaseAdminEmail(fbUser.email));
+
+  const refreshCloudSummary = useCallback(async () => {
+    if (!isVerifiedOwner) {
+      setSummary(null);
+      return;
+    }
+    try {
+      const s = await getCloudSummary();
+      setSummary(s);
+    } catch {
+      // ignore transient summary read error
+    }
+  }, [isVerifiedOwner]);
+
+  useEffect(() => {
+    void refreshCloudSummary();
+  }, [refreshCloudSummary]);
+
+  const connectGoogle = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const u = await signInWithGoogle();
+      if (!u.emailVerified || !isFirebaseAdminEmail(u.email)) {
+        await logOutFirebase();
+        setMsg({ kind: 'err', text: `শুধুমাত্র অ্যাডমিন মালিক (${ADMIN_EMAIL}) কানেক্ট করতে পারবেন।` });
+        return;
+      }
+      setFbUser(u);
+      const s = await getCloudSummary();
+      setSummary(s);
+      setMsg({ kind: 'ok', text: 'Google ক্লাউড সিঙ্ক চালু হয়েছে! এখন সব পরিবর্তন স্থায়ীভাবে সেভ থাকবে।' });
+    } catch (err) {
+      setMsg({ kind: 'err', text: err instanceof Error ? err.message : 'Google সাইন ইন ব্যর্থ হয়েছে।' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const backupNow = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const snapshot = await apiRequest<StoreSnapshot>('/api/admin/export-snapshot');
+      const s = await backupSnapshotToFirestore(snapshot);
+      setSummary(s);
+      setMsg({
+        kind: 'ok',
+        text: `ক্লাউড ব্যাকআপ সফল! (${s.subscribersCount} জন ইউজার, ${s.paymentsCount}টি পেমেন্ট ও অ্যাডমিন পাসওয়ার্ড সেভ হয়েছে)`,
+      });
+    } catch (err) {
+      setMsg({ kind: 'err', text: err instanceof Error ? err.message : 'ক্লাউড ব্যাকআপ ব্যর্থ হয়েছে।' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreFromCloud = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const snapshot = await loadSnapshotFromFirestore();
+      const res = await apiRequest<{
+        ok: boolean;
+        summary: {
+          restoredAdminCred: boolean;
+          subscribersCount: number;
+          requestsCount: number;
+          paymentsCount: number;
+          workLogsCount: number;
+        };
+      }>('/api/admin/import-snapshot', {
+        method: 'POST',
+        body: JSON.stringify({ snapshot, mode: 'merge' }),
+      });
+      onRestored();
+      setMsg({
+        kind: 'ok',
+        text: `ক্লাউড থেকে সফলভাবে ফেরত আনা হয়েছে! (মোট ${res.summary.subscribersCount} জন ইউজার, ${res.summary.paymentsCount}টি পেমেন্ট${res.summary.restoredAdminCred ? ' ও অ্যাডমিন পাসওয়ার্ড' : ''})`,
+      });
+    } catch (err) {
+      setMsg({ kind: 'err', text: err instanceof Error ? err.message : 'ক্লাউড থেকে রিস্টোর ব্যর্থ হয়েছে।' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadJson = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const snapshot = await apiRequest<StoreSnapshot>('/api/admin/export-snapshot');
+      downloadBackupJson(snapshot);
+      setMsg({ kind: 'ok', text: 'ব্যাকআপ JSON ফাইল ডাউনলোড হয়েছে।' });
+    } catch (err) {
+      setMsg({ kind: 'err', text: err instanceof Error ? err.message : 'ফাইল ডাউনলোড ব্যর্থ হয়েছে।' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUploadJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const text = await file.text();
+      const snapshot = JSON.parse(text) as StoreSnapshot;
+      const res = await apiRequest<{
+        ok: boolean;
+        summary: { subscribersCount: number; paymentsCount: number; restoredAdminCred: boolean };
+      }>('/api/admin/import-snapshot', {
+        method: 'POST',
+        body: JSON.stringify({ snapshot, mode: 'merge' }),
+      });
+      onRestored();
+      setMsg({
+        kind: 'ok',
+        text: `ফাইল থেকে রিস্টোর সফল! (${res.summary.subscribersCount} জন ইউজার, ${res.summary.paymentsCount}টি পেমেন্ট)`,
+      });
+    } catch (err) {
+      setMsg({ kind: 'err', text: err instanceof Error ? err.message : 'সঠিক ব্যাকআপ JSON ফাইল দিন।' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="bg-white border border-green-200 rounded-2xl p-6 space-y-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-green-100 border border-green-300 text-green-800 flex items-center justify-center shrink-0">
+            {isVerifiedOwner ? <Cloud className="w-5 h-5" /> : <CloudOff className="w-5 h-5" />}
+          </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              নতুন পাসওয়ার্ড নিশ্চিত করুন
-            </label>
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="একই পাসওয়ার্ড আবার লিখুন"
-              className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-lg focus:border-green-600 outline-none"
-            />
+            <h2 className="text-lg font-bold text-slate-900">স্থায়ী ক্লাউড ডেটাবেস ব্যাকআপ</h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              অ্যাপ আপডেট বা রিস্টার্ট হলেও অ্যাডমিন পাসওয়ার্ড ও সব ইউজার ডেটা সুরক্ষিত থাকবে।
+            </p>
           </div>
         </div>
+      </div>
 
-        <p className="text-[11px] text-slate-500">
-          শুধু অ্যাডমিন আইডি বদলাতে চাইলে নতুন পাসওয়ার্ড ঘরগুলো খালি রেখে সেভ করুন। সব পাসওয়ার্ড সার্ভারে এনক্রিপ্টেড (hashed) অবস্থায় সুরক্ষিত থাকে।
-        </p>
-
-        {errorMsg && (
-          <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-            {errorMsg}
-          </div>
-        )}
-        {successMsg && (
-          <div className="text-xs text-green-900 bg-green-50 border border-green-300 rounded-lg px-3 py-2 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-green-700 shrink-0" />
-            <span>{successMsg}</span>
-          </div>
-        )}
-
-        <div className="pt-1">
+      {!isVerifiedOwner ? (
+        <div className="bg-green-50 border border-green-200 rounded-xl p-4 space-y-3">
+          <p className="text-xs text-green-950 leading-relaxed">
+            অ্যাডমিন পাসওয়ার্ড, ইউজার তালিকা, পেমেন্ট ও নোটিশ স্থায়ীভাবে <strong>Firebase Firestore</strong>-এ সেভ রাখতে আপনার ভেরিফায়েড Google অ্যাকাউন্ট দিয়ে একবার কানেক্ট করুন।
+          </p>
           <button
-            type="submit"
-            disabled={authLoading}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-bold bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-slate-300 transition-colors"
+            type="button"
+            disabled={busy}
+            onClick={() => void connectGoogle()}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-slate-300"
           >
-            <ShieldCheck className="w-4 h-4" />
-            {authLoading ? 'সেভ হচ্ছে...' : 'আইডি / পাসওয়ার্ড সেভ করুন'}
+            <Cloud className="w-4 h-4" />
+            {busy ? 'কানেক্ট হচ্ছে...' : 'Google ক্লাউড সিঙ্ক চালু করুন'}
           </button>
         </div>
-      </form>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-green-50 border border-green-200 rounded-xl px-3.5 py-2.5 text-xs">
+            <span className="text-green-950 font-semibold">
+              কানেক্টেড: <span className="font-mono">{fbUser?.email}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void logOutFirebase()}
+              className="text-green-800 hover:underline font-medium"
+            >
+              ডিসকানেক্ট
+            </button>
+          </div>
+
+          {summary && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+              <div className="border border-slate-200 rounded-xl p-2.5">
+                <div className="text-[11px] text-slate-500">ক্লাউড ইউজার</div>
+                <div className="text-lg font-bold font-mono text-green-800">{summary.subscribersCount}</div>
+              </div>
+              <div className="border border-slate-200 rounded-xl p-2.5">
+                <div className="text-[11px] text-slate-500">পেমেন্ট</div>
+                <div className="text-lg font-bold font-mono text-green-800">{summary.paymentsCount}</div>
+              </div>
+              <div className="border border-slate-200 rounded-xl p-2.5">
+                <div className="text-[11px] text-slate-500">কাজের লগ</div>
+                <div className="text-lg font-bold font-mono text-green-800">{summary.workLogsCount}</div>
+              </div>
+              <div className="border border-slate-200 rounded-xl p-2.5">
+                <div className="text-[11px] text-slate-500">পাসওয়ার্ড</div>
+                <div className="text-xs font-bold text-green-800 mt-1.5">
+                  {summary.hasAdminCred ? 'সেভ আছে' : 'নেই'}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {summary?.lastBackupAt && (
+            <p className="text-[11px] text-slate-500">
+              শেষ ব্যাকআপ: <span className="font-mono">{new Date(summary.lastBackupAt).toLocaleString('en-IN')}</span>
+            </p>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void backupNow()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-slate-300"
+            >
+              <Cloud className="w-4 h-4" />
+              {busy ? 'কাজ চলছে...' : 'এখনই ক্লাউডে সেভ করুন'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void restoreFromCloud()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-white text-green-900 border border-green-300 rounded-lg hover:bg-green-50 disabled:opacity-60"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              ক্লাউড থেকে ফেরত আনুন
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="pt-4 border-t border-slate-100 space-y-2.5">
+        <div className="text-xs font-semibold text-slate-700">অতিরিক্ত ফাইল ব্যাকআপ (অফলাইন)</div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleDownloadJson()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            ব্যাকআপ ফাইল ডাউনলোড
+          </button>
+          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
+            <Upload className="w-3.5 h-3.5" />
+            ফাইল থেকে রিস্টোর
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => void handleUploadJson(e)}
+            />
+          </label>
+        </div>
+      </div>
+
+      {msg && (
+        <div
+          className={`text-xs rounded-lg px-3 py-2 border ${
+            msg.kind === 'ok'
+              ? 'bg-green-50 border-green-300 text-green-900'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          {msg.text}
+        </div>
+      )}
     </div>
   );
 }

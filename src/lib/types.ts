@@ -53,7 +53,9 @@ export interface PaymentLedgerRecord {
 export type AppSectionId =
   | 'overview'
   | 'photo-studio'
+  | 'multi-passport'
   | 'card-pvc'
+  | 'color-aadhaar'
   | 'farmer-pvc'
   | 'pdf-tools'
   | 'pdf-cropper'

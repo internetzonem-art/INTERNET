@@ -18,6 +18,7 @@ import {
   QuickGuide,
 } from '../../data/catalog';
 import { apiRequest } from '../../lib/api';
+import { scheduleAutoCloudBackup } from '../../lib/cloudVault';
 import { useAuth } from '../../contexts/AuthContext';
 import { isSafePortalUrl, makeSafeDocId } from '../../lib/types';
 
@@ -90,6 +91,7 @@ export function FormsGuidesView() {
         setSelectedFormId(updated[0]?.id ?? null);
       }
       setFeedback({ kind: 'ok', text: okMsg });
+      scheduleAutoCloudBackup();
       return true;
     } catch (err) {
       setFeedback({
@@ -117,6 +119,7 @@ export function FormsGuidesView() {
       setGuides(updated);
       setCustomGuidesActive(true);
       setFeedback({ kind: 'ok', text: okMsg });
+      scheduleAutoCloudBackup();
       return true;
     } catch (err) {
       setFeedback({
@@ -148,6 +151,7 @@ export function FormsGuidesView() {
         setCustomGuidesActive(false);
         setFeedback({ kind: 'ok', text: 'ডিফল্ট গাইড তালিকা পুনরায় চালু হয়েছে।' });
       }
+      scheduleAutoCloudBackup();
     } catch (err) {
       setFeedback({
         kind: 'err',

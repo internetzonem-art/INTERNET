@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { scheduleAutoCloudBackup } from '../lib/cloudVault';
 import { CONTACT_PHONE } from '../lib/firebase';
 import {
   HomeAdBanner,
@@ -97,6 +98,7 @@ export function HomeAdBannerManager() {
       const updated = Array.isArray(res.ads) ? res.ads : nextAds;
       setAds(updated);
       window.dispatchEvent(new CustomEvent('iz-ads-updated', { detail: updated }));
+      scheduleAutoCloudBackup();
       setStatusMsg({ kind: 'ok', text: okText });
       return true;
     } catch (err) {

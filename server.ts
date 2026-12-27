@@ -199,34 +199,52 @@ function emptyStore(): StoreData {
   };
 }
 
+const BACKUP_STORE_PATH = path.resolve(DATA_DIR, 'store.backup.json');
+
+function parseStoreJson(raw: string): StoreData {
+  const parsed = JSON.parse(raw) as Partial<StoreData>;
+  return {
+    adminCred: parsed.adminCred ?? null,
+    subscribers: Array.isArray(parsed.subscribers) ? parsed.subscribers : [],
+    requests: Array.isArray(parsed.requests) ? parsed.requests : [],
+    payments: Array.isArray(parsed.payments) ? parsed.payments : [],
+    workLogs: Array.isArray(parsed.workLogs) ? parsed.workLogs : [],
+    banner: parsed.banner ?? null,
+    adBanners: Array.isArray(parsed.adBanners) ? parsed.adBanners : [],
+    customPortals: Array.isArray(parsed.customPortals) ? parsed.customPortals : null,
+    customForms: Array.isArray(parsed.customForms) ? parsed.customForms : null,
+    customGuides: Array.isArray(parsed.customGuides) ? parsed.customGuides : null,
+  };
+}
+
 function loadStore(): StoreData {
-  try {
-    if (!fs.existsSync(STORE_PATH)) return emptyStore();
-    const raw = fs.readFileSync(STORE_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<StoreData>;
-    return {
-      adminCred: parsed.adminCred ?? null,
-      subscribers: Array.isArray(parsed.subscribers) ? parsed.subscribers : [],
-      requests: Array.isArray(parsed.requests) ? parsed.requests : [],
-      payments: Array.isArray(parsed.payments) ? parsed.payments : [],
-      workLogs: Array.isArray(parsed.workLogs) ? parsed.workLogs : [],
-      banner: parsed.banner ?? null,
-      adBanners: Array.isArray(parsed.adBanners) ? parsed.adBanners : [],
-      customPortals: Array.isArray(parsed.customPortals) ? parsed.customPortals : null,
-      customForms: Array.isArray(parsed.customForms) ? parsed.customForms : null,
-      customGuides: Array.isArray(parsed.customGuides) ? parsed.customGuides : null,
-    };
-  } catch {
-    return emptyStore();
+  for (const candidate of [STORE_PATH, BACKUP_STORE_PATH]) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      const raw = fs.readFileSync(candidate, 'utf8');
+      if (!raw.trim()) continue;
+      return parseStoreJson(raw);
+    } catch {
+      // Try backup file before falling back to empty store
+    }
   }
+  return emptyStore();
 }
 
 let store: StoreData = loadStore();
 
 function persistStore(): void {
   fs.mkdirSync(DATA_DIR, { recursive: true });
+  const serialized = JSON.stringify(store, null, 2);
   const tmpPath = `${STORE_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), { encoding: 'utf8', mode: 0o600 });
+  fs.writeFileSync(tmpPath, serialized, { encoding: 'utf8', mode: 0o600 });
+  if (fs.existsSync(STORE_PATH)) {
+    try {
+      fs.copyFileSync(STORE_PATH, BACKUP_STORE_PATH);
+    } catch {
+      // Ignore backup copy error and still commit primary atomic rename
+    }
+  }
   fs.renameSync(tmpPath, STORE_PATH);
 }
 
@@ -393,8 +411,8 @@ function getEnvAdminCreds(): { id: string; password: string } | null {
   const envPass = process.env.ADMIN_PASSWORD;
   if (typeof envPass === 'string' && envPass.trim().length > 0) {
     return {
-      id: (process.env.ADMIN_ID || 'INTERNETZONE').trim(),
-      password: envPass,
+      id: (process.env.ADMIN_ID || '').trim() || 'INTERNETZONE',
+      password: envPass.trim(),
     };
   }
   return null;
@@ -436,8 +454,10 @@ function isSafeAdImageUrl(url: string): boolean {
 
 const app = express();
 app.set('trust proxy', 1);
-// Allow larger payloads strictly for compressed home ad banner images
+// Allow larger payloads strictly for compressed home ad banner images & vault snapshots
 app.use('/api/admin/ads', express.json({ limit: '2mb' }));
+app.use('/api/admin/import-snapshot', express.json({ limit: '5mb' }));
+app.use('/api/admin/firebase-restore', express.json({ limit: '5mb' }));
 app.use(express.json({ limit: '128kb' }));
 
 // Security headers (no X-Frame-Options so AI Studio iframe preview works smoothly)
@@ -541,14 +561,20 @@ app.post('/api/admin/login', (req, res) => {
   let ok = false;
   let adminId = rawId.toUpperCase();
 
+  const cleanPassword = rawPassword.trim();
   if (store.adminCred) {
     const idOk = timingSafeEqualStr(rawId.toUpperCase(), store.adminCred.id.toUpperCase());
-    const pwOk = verifyPassword(rawPassword, store.adminCred.salt, store.adminCred.hash);
+    const pwOk =
+      verifyPassword(rawPassword, store.adminCred.salt, store.adminCred.hash) ||
+      (cleanPassword !== rawPassword &&
+        verifyPassword(cleanPassword, store.adminCred.salt, store.adminCred.hash));
     ok = idOk && pwOk;
     adminId = store.adminCred.id;
   } else if (envCred) {
     const idOk = timingSafeEqualStr(rawId.toUpperCase(), envCred.id.toUpperCase());
-    const pwOk = timingSafeEqualStr(rawPassword, envCred.password);
+    const pwOk =
+      timingSafeEqualStr(rawPassword, envCred.password) ||
+      timingSafeEqualStr(cleanPassword, envCred.password);
     ok = idOk && pwOk;
     adminId = envCred.id;
   } else {
@@ -593,11 +619,17 @@ app.post('/api/admin/change-password', requireAdmin, (req, res) => {
   let currentOk = false;
   let activeId = DEFAULT_ADMIN_ID;
 
+  const cleanCurrent = currentPassword.trim();
   if (store.adminCred) {
-    currentOk = verifyPassword(currentPassword, store.adminCred.salt, store.adminCred.hash);
+    currentOk =
+      verifyPassword(currentPassword, store.adminCred.salt, store.adminCred.hash) ||
+      (cleanCurrent !== currentPassword &&
+        verifyPassword(cleanCurrent, store.adminCred.salt, store.adminCred.hash));
     activeId = store.adminCred.id;
   } else if (envCred) {
-    currentOk = timingSafeEqualStr(currentPassword, envCred.password);
+    currentOk =
+      timingSafeEqualStr(currentPassword, envCred.password) ||
+      timingSafeEqualStr(cleanCurrent, envCred.password);
     activeId = envCred.id;
   } else {
     res.status(409).json({ error: 'প্রথমে অ্যাডমিন পাসওয়ার্ড সেট করুন।' });
@@ -1325,6 +1357,439 @@ app.put('/api/admin/forms-guides', requireAdmin, (req, res) => {
 
   persistStore();
   res.json({ forms: store.customForms, guides: store.customGuides });
+});
+
+// ---------------------------------------------------------------------------
+// Permanent Cloud Vault Snapshot Export / Import / Firebase Recovery
+// ---------------------------------------------------------------------------
+const ADMIN_OWNER_EMAIL = 'mkmannaf2@gmail.com';
+const FIREBASE_CONFIG_PATH = path.resolve(__dirname, 'firebase-applet-config.json');
+
+function getFirebaseApiKey(): string | null {
+  try {
+    if (!fs.existsSync(FIREBASE_CONFIG_PATH)) return null;
+    const raw = JSON.parse(fs.readFileSync(FIREBASE_CONFIG_PATH, 'utf8')) as { apiKey?: unknown };
+    return typeof raw.apiKey === 'string' && raw.apiKey.trim() ? raw.apiKey.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyFirebaseAdminIdToken(
+  idToken: string
+): Promise<{ ok: boolean; email?: string; error?: string }> {
+  const apiKey = getFirebaseApiKey();
+  if (!apiKey) {
+    return { ok: false, error: 'Firebase কনফিগারেশন পাওয়া যায়নি।' };
+  }
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!resp.ok) {
+      return { ok: false, error: 'Google যাচাইকরণ টোকেন সঠিক নয় বা মেয়াদ শেষ হয়েছে।' };
+    }
+    const data = (await resp.json()) as {
+      users?: Array<{ email?: string; emailVerified?: boolean }>;
+    };
+    const user = data.users?.[0];
+    const email = typeof user?.email === 'string' ? user.email.trim().toLowerCase() : '';
+    if (!user || !email || user.emailVerified !== true) {
+      return { ok: false, error: 'ভেরিফায়েড Google অ্যাকাউন্ট প্রয়োজন।' };
+    }
+    if (email !== ADMIN_OWNER_EMAIL) {
+      return { ok: false, error: 'এই Google অ্যাকাউন্টটি অ্যাডমিন মালিকের সাথে মিলছে না।' };
+    }
+    return { ok: true, email };
+  } catch {
+    return { ok: false, error: 'Google টোকেন যাচাই করা যায়নি। ইন্টারনেট চেক করুন।' };
+  }
+}
+
+function buildSnapshot() {
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    adminCred: store.adminCred,
+    subscribers: store.subscribers,
+    requests: store.requests,
+    payments: store.payments,
+    workLogs: store.workLogs.slice(0, 1000),
+    banner: store.banner,
+    adBanners: store.adBanners,
+    customPortals: store.customPortals,
+    customForms: store.customForms,
+    customGuides: store.customGuides,
+  };
+}
+
+function sanitizeIncomingAdminCred(raw: unknown): AdminCredential | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' ? obj.id.trim().toUpperCase().slice(0, 60) : '';
+  const salt = typeof obj.salt === 'string' ? obj.salt.trim() : '';
+  const hash = typeof obj.hash === 'string' ? obj.hash.trim() : '';
+  if (!id || !salt || !hash || !/^[a-f0-9]{16,64}$/i.test(salt) || !/^[a-f0-9]{64,256}$/i.test(hash)) {
+    return null;
+  }
+  return {
+    id,
+    salt,
+    hash,
+    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : new Date().toISOString(),
+  };
+}
+
+function sanitizeIncomingSubscriber(raw: unknown): StoredSubscriber | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const id = typeof o.id === 'string' && o.id.trim() ? o.id.trim().slice(0, 128) : '';
+  const name = typeof o.name === 'string' ? o.name.trim().slice(0, 100) : '';
+  const phone = normalizePhone(o.phone);
+  if (!id || !name || phone.length < 8) return null;
+  const status: SubscriptionStatus =
+    typeof o.status === 'string' && STATUS_SET.has(o.status)
+      ? (o.status as SubscriptionStatus)
+      : 'active';
+  const paymentMethod: PaymentMethod =
+    typeof o.paymentMethod === 'string' && PAYMENT_METHODS.has(o.paymentMethod)
+      ? (o.paymentMethod as PaymentMethod)
+      : 'PhonePe';
+  const startDate = isIsoDate(o.startDate) ? o.startDate : todayIso();
+  const planDays = Math.max(1, Math.min(3650, Math.round(Number(o.planDays) || PLAN_DAYS)));
+  const expiryDate = isIsoDate(o.expiryDate) ? o.expiryDate : addDaysIso(startDate, planDays);
+  const now = new Date().toISOString();
+  const passwordSalt =
+    typeof o.passwordSalt === 'string' && /^[a-f0-9]{16,64}$/i.test(o.passwordSalt)
+      ? o.passwordSalt
+      : undefined;
+  const passwordHash =
+    typeof o.passwordHash === 'string' && /^[a-f0-9]{64,256}$/i.test(o.passwordHash)
+      ? o.passwordHash
+      : undefined;
+
+  return {
+    id,
+    name,
+    phone,
+    email: typeof o.email === 'string' ? o.email.trim().toLowerCase().slice(0, 120) : '',
+    centerName: typeof o.centerName === 'string' ? o.centerName.trim().slice(0, 120) : '',
+    status,
+    planDays,
+    amountPaid: Math.max(0, Math.min(100000, Number(o.amountPaid) || 0)),
+    startDate,
+    expiryDate,
+    paymentMethod,
+    paymentNote: typeof o.paymentNote === 'string' ? o.paymentNote.trim().slice(0, 250) : '',
+    linkedUid: typeof o.linkedUid === 'string' ? o.linkedUid.slice(0, 128) : passwordHash ? id : undefined,
+    passwordSalt,
+    passwordHash,
+    createdBy: typeof o.createdBy === 'string' && o.createdBy.trim() ? o.createdBy.trim().slice(0, 128) : DEFAULT_ADMIN_ID,
+    createdAt: typeof o.createdAt === 'string' ? o.createdAt : now,
+    updatedAt: typeof o.updatedAt === 'string' ? o.updatedAt : now,
+  };
+}
+
+function applySnapshotToStore(
+  rawSnapshot: unknown,
+  mode: 'merge' | 'replace' = 'merge'
+): {
+  restoredAdminCred: boolean;
+  subscribersCount: number;
+  requestsCount: number;
+  paymentsCount: number;
+  workLogsCount: number;
+} {
+  if (!rawSnapshot || typeof rawSnapshot !== 'object') {
+    throw new Error('ব্যাকআপ ফাইলের ডেটা সঠিক নয়।');
+  }
+  const snap = rawSnapshot as Record<string, unknown>;
+  let restoredAdminCred = false;
+
+  const incomingCred = sanitizeIncomingAdminCred(snap.adminCred);
+  if (incomingCred) {
+    if (
+      mode === 'replace' ||
+      !store.adminCred ||
+      incomingCred.updatedAt >= (store.adminCred.updatedAt || '')
+    ) {
+      store.adminCred = incomingCred;
+      restoredAdminCred = true;
+    }
+  }
+
+  // Subscribers (safe merge preserves existing records & newer updates)
+  if (Array.isArray(snap.subscribers)) {
+    const incomingSubs = snap.subscribers
+      .slice(0, 1000)
+      .map(sanitizeIncomingSubscriber)
+      .filter((x): x is StoredSubscriber => x !== null);
+
+    if (mode === 'replace' && incomingSubs.length > 0) {
+      store.subscribers = incomingSubs;
+    } else {
+      const byId = new Map<string, StoredSubscriber>();
+      for (const s of store.subscribers) byId.set(s.id, s);
+      for (const inc of incomingSubs) {
+        const cur = byId.get(inc.id);
+        if (!cur || (inc.updatedAt || '') >= (cur.updatedAt || '')) {
+          // Keep existing password hash if incoming backup omitted it
+          if (cur && !inc.passwordHash && cur.passwordHash && cur.passwordSalt) {
+            inc.passwordHash = cur.passwordHash;
+            inc.passwordSalt = cur.passwordSalt;
+          }
+          byId.set(inc.id, inc);
+        }
+      }
+      store.subscribers = Array.from(byId.values());
+    }
+  }
+
+  // Requests
+  if (Array.isArray(snap.requests)) {
+    const byId = new Map<string, StoredRequest>();
+    if (mode === 'merge') {
+      for (const r of store.requests) byId.set(r.id, r);
+    }
+    for (const raw of snap.requests.slice(0, 1000)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const o = raw as Record<string, unknown>;
+      const id = typeof o.id === 'string' && o.id.trim() ? o.id.trim().slice(0, 128) : '';
+      const name = typeof o.name === 'string' ? o.name.trim().slice(0, 100) : '';
+      const phone = normalizePhone(o.phone);
+      if (!id || !name || phone.length < 8) continue;
+      const status: RequestStatus =
+        o.status === 'approved' || o.status === 'rejected' || o.status === 'pending'
+          ? o.status
+          : 'pending';
+      const now = new Date().toISOString();
+      const rec: StoredRequest = {
+        id,
+        uid: typeof o.uid === 'string' ? o.uid.slice(0, 128) : `guest_${phone}`,
+        name,
+        phone,
+        email: typeof o.email === 'string' ? o.email.slice(0, 120) : '',
+        centerName: typeof o.centerName === 'string' ? o.centerName.slice(0, 120) : '',
+        paymentMethod:
+          typeof o.paymentMethod === 'string' && PAYMENT_METHODS.has(o.paymentMethod)
+            ? (o.paymentMethod as PaymentMethod)
+            : 'PhonePe',
+        transactionRef: typeof o.transactionRef === 'string' ? o.transactionRef.slice(0, 120) : '',
+        amount: Math.max(0, Math.min(100000, Number(o.amount) || PLAN_PRICE)),
+        status,
+        createdAt: typeof o.createdAt === 'string' ? o.createdAt : now,
+        updatedAt: typeof o.updatedAt === 'string' ? o.updatedAt : now,
+      };
+      const cur = byId.get(id);
+      if (!cur || (rec.updatedAt || '') >= (cur.updatedAt || '')) byId.set(id, rec);
+    }
+    store.requests = Array.from(byId.values());
+  }
+
+  // Payments
+  if (Array.isArray(snap.payments)) {
+    const byId = new Map<string, StoredPayment>();
+    if (mode === 'merge') {
+      for (const p of store.payments) byId.set(p.id, p);
+    }
+    for (const raw of snap.payments.slice(0, 2000)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const o = raw as Record<string, unknown>;
+      const id = typeof o.id === 'string' && o.id.trim() ? o.id.trim().slice(0, 128) : '';
+      const subscriberId = typeof o.subscriberId === 'string' ? o.subscriberId.slice(0, 128) : '';
+      if (!id || !subscriberId) continue;
+      byId.set(id, {
+        id,
+        subscriberId,
+        subscriberName: typeof o.subscriberName === 'string' ? o.subscriberName.slice(0, 100) : '',
+        phone: normalizePhone(o.phone),
+        amount: Math.max(0, Math.min(100000, Number(o.amount) || 0)),
+        daysAdded: Math.max(1, Math.min(3650, Math.round(Number(o.daysAdded) || PLAN_DAYS))),
+        paymentMethod:
+          typeof o.paymentMethod === 'string' && PAYMENT_METHODS.has(o.paymentMethod)
+            ? (o.paymentMethod as PaymentMethod)
+            : 'PhonePe',
+        note: typeof o.note === 'string' ? o.note.slice(0, 250) : '',
+        paidOn: isIsoDate(o.paidOn) ? o.paidOn : todayIso(),
+        recordedBy: typeof o.recordedBy === 'string' ? o.recordedBy.slice(0, 128) : DEFAULT_ADMIN_ID,
+        createdAt: typeof o.createdAt === 'string' ? o.createdAt : new Date().toISOString(),
+      });
+    }
+    store.payments = Array.from(byId.values());
+  }
+
+  // Work logs
+  if (Array.isArray(snap.workLogs)) {
+    const byId = new Map<string, StoredWorkLog>();
+    if (mode === 'merge') {
+      for (const w of store.workLogs) byId.set(w.id, w);
+    }
+    for (const raw of snap.workLogs.slice(0, 2000)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const o = raw as Record<string, unknown>;
+      const id = typeof o.id === 'string' && o.id.trim() ? o.id.trim().slice(0, 128) : '';
+      const subscriberId = typeof o.subscriberId === 'string' ? o.subscriberId.slice(0, 128) : '';
+      if (!id || !subscriberId) continue;
+      const tool: WorkToolKey =
+        typeof o.tool === 'string' && WORK_TOOLS.has(o.tool) ? (o.tool as WorkToolKey) : 'other';
+      byId.set(id, {
+        id,
+        uid: typeof o.uid === 'string' ? o.uid.slice(0, 128) : subscriberId,
+        subscriberId,
+        userName: typeof o.userName === 'string' ? o.userName.slice(0, 100) : '',
+        phone: normalizePhone(o.phone),
+        tool,
+        actionLabel: typeof o.actionLabel === 'string' ? o.actionLabel.slice(0, 80) : tool,
+        count: Math.max(1, Math.min(100, Math.round(Number(o.count) || 1))),
+        workedOn: isIsoDate(o.workedOn) ? o.workedOn : todayIso(),
+        createdAt: typeof o.createdAt === 'string' ? o.createdAt : new Date().toISOString(),
+      });
+    }
+    store.workLogs = Array.from(byId.values())
+      .sort((a, b) => (b.createdAt > a.createdAt ? 1 : -1))
+      .slice(0, 5000);
+  }
+
+  // Banner
+  if (snap.banner && typeof snap.banner === 'object') {
+    const b = snap.banner as Record<string, unknown>;
+    const linkUrl = typeof b.linkUrl === 'string' ? b.linkUrl.trim().slice(0, 250) : '';
+    if (isSafeBannerUrl(linkUrl)) {
+      store.banner = {
+        enabled: Boolean(b.enabled),
+        message: typeof b.message === 'string' ? b.message.trim().slice(0, 300) : '',
+        type:
+          typeof b.type === 'string' && BANNER_TYPES.has(b.type)
+            ? (b.type as SiteBannerType)
+            : 'info',
+        marquee: Boolean(b.marquee),
+        linkLabel: typeof b.linkLabel === 'string' ? b.linkLabel.trim().slice(0, 40) : '',
+        linkUrl,
+        updatedAt: typeof b.updatedAt === 'string' ? b.updatedAt : new Date().toISOString(),
+      };
+    }
+  }
+
+  // Ad banners
+  if (Array.isArray(snap.adBanners) && snap.adBanners.length > 0) {
+    const validAds: StoredAdBanner[] = [];
+    for (const item of snap.adBanners.slice(0, 10)) {
+      if (!item || typeof item !== 'object') continue;
+      const o = item as Record<string, unknown>;
+      const imageUrl = typeof o.imageUrl === 'string' ? o.imageUrl.trim() : '';
+      const ctaUrl = typeof o.ctaUrl === 'string' ? o.ctaUrl.trim().slice(0, 250) : '';
+      if (!isSafeAdImageUrl(imageUrl) || !isSafeBannerUrl(ctaUrl)) continue;
+      const title = typeof o.title === 'string' ? o.title.trim().slice(0, 100) : '';
+      if (!title && !imageUrl) continue;
+      validAds.push({
+        id: typeof o.id === 'string' && o.id.trim() ? o.id.trim().slice(0, 64) : makeId('ad'),
+        enabled: Boolean(o.enabled),
+        title,
+        subtitle: typeof o.subtitle === 'string' ? o.subtitle.trim().slice(0, 240) : '',
+        imageUrl,
+        ctaLabel: typeof o.ctaLabel === 'string' ? o.ctaLabel.trim().slice(0, 40) : '',
+        ctaUrl,
+        theme:
+          typeof o.theme === 'string' && AD_THEMES_SET.has(o.theme)
+            ? (o.theme as HomeAdTheme)
+            : 'lime',
+        updatedAt: typeof o.updatedAt === 'string' ? o.updatedAt : new Date().toISOString(),
+      });
+    }
+    if (validAds.length > 0) store.adBanners = validAds;
+  }
+
+  if (Array.isArray(snap.customPortals) && snap.customPortals.length > 0) {
+    store.customPortals = snap.customPortals as StoredPortal[];
+  }
+  if (Array.isArray(snap.customForms) && snap.customForms.length > 0) {
+    store.customForms = snap.customForms as StoredFormTemplate[];
+  }
+  if (Array.isArray(snap.customGuides) && snap.customGuides.length > 0) {
+    store.customGuides = snap.customGuides as StoredQuickGuide[];
+  }
+
+  persistStore();
+  return {
+    restoredAdminCred,
+    subscribersCount: store.subscribers.length,
+    requestsCount: store.requests.length,
+    paymentsCount: store.payments.length,
+    workLogsCount: store.workLogs.length,
+  };
+}
+
+app.get('/api/admin/export-snapshot', requireAdmin, (_req, res) => {
+  res.json(buildSnapshot());
+});
+
+app.post('/api/admin/import-snapshot', requireAdmin, (req, res) => {
+  try {
+    const mode = req.body?.mode === 'replace' ? 'replace' : 'merge';
+    const summary = applySnapshotToStore(req.body?.snapshot, mode);
+    res.json({ ok: true, summary });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'রিস্টোর ব্যর্থ হয়েছে।' });
+  }
+});
+
+// Allows verified Firebase Admin Owner (Google sign-in) to recover the database & admin password
+// even after an app update/redeploy resets ephemeral container disk.
+app.post('/api/admin/firebase-restore', async (req, res) => {
+  const ip = req.ip || 'unknown';
+  const rateKey = `fb-restore:${ip}`;
+  if (!checkRateLimit(rateKey)) {
+    res.status(429).json({ error: 'অনেকবার চেষ্টা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।' });
+    return;
+  }
+
+  const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+  if (!idToken) {
+    res.status(400).json({ error: 'Google ভেরিফিকেশন টোকেন পাওয়া যায়নি।' });
+    return;
+  }
+
+  const verified = await verifyFirebaseAdminIdToken(idToken);
+  if (!verified.ok) {
+    recordFailedAttempt(rateKey);
+    res.status(403).json({ error: verified.error || 'অ্যাডমিন যাচাই ব্যর্থ হয়েছে।' });
+    return;
+  }
+
+  clearFailedAttempts(rateKey);
+
+  try {
+    let summary = {
+      restoredAdminCred: false,
+      subscribersCount: store.subscribers.length,
+      requestsCount: store.requests.length,
+      paymentsCount: store.payments.length,
+      workLogsCount: store.workLogs.length,
+    };
+    if (req.body?.snapshot && typeof req.body.snapshot === 'object') {
+      summary = applySnapshotToStore(req.body.snapshot, 'merge');
+    }
+    const activeId = store.adminCred?.id || getEnvAdminCreds()?.id || DEFAULT_ADMIN_ID;
+    const token = signToken({
+      role: 'admin',
+      sub: activeId,
+      exp: Date.now() + TOKEN_TTL_MS,
+    });
+    res.json({
+      ok: true,
+      token,
+      adminId: activeId,
+      summary,
+      snapshot: buildSnapshot(),
+    });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'রিস্টোর ব্যর্থ হয়েছে।' });
+  }
 });
 
 // Unknown API routes return JSON 404

@@ -15,7 +15,9 @@ import {
   Minimize2,
   Phone,
   ShieldCheck,
+  Sparkles,
   Sprout,
+  Users,
   X,
 } from 'lucide-react';
 import { APP_LOGO_PATH, CONTACT_PHONE, PLAN_DAYS, PLAN_PRICE } from './lib/firebase';
@@ -27,7 +29,9 @@ import { CustomerLoginModal } from './components/CustomerLoginModal';
 import { PaidToolGate } from './components/SubscriptionGate';
 import { OverviewView } from './components/views/OverviewView';
 import { PhotoStudio } from './components/tools/PhotoStudio';
+import { MultiplePassportStudio } from './components/tools/MultiplePassportStudio';
 import { CardPvcStudio } from './components/tools/CardPvcStudio';
+import { ColorAadhaarPrintStudio } from './components/tools/ColorAadhaarPrintStudio';
 import { FarmerPvcMaker } from './components/tools/FarmerPvcMaker';
 import { PdfToolsStudio } from './components/tools/PdfToolsStudio';
 import { PdfCropperStudio } from './components/tools/PdfCropperStudio';
@@ -47,7 +51,9 @@ const NAV_ITEMS: {
 }[] = [
   { id: 'overview', label: 'হোম / ড্যাশবোর্ড', icon: Home },
   { id: 'photo-studio', label: 'ফটো ও সিগনেচার', icon: ImageIcon, paid: true },
+  { id: 'multi-passport', label: 'মাল্টি পাসপোর্ট (৬ জন)', icon: Users, paid: true },
   { id: 'card-pvc', label: 'PVC কার্ড ও স্ক্যান', icon: CreditCard, paid: true },
+  { id: 'color-aadhaar', label: 'কালার আধার প্রিন্ট', icon: Sparkles, paid: true },
   { id: 'farmer-pvc', label: 'ফার্মার PVC কার্ড মেকার', icon: Sprout, paid: true },
   { id: 'pdf-tools', label: 'PDF টুলস', icon: FileText, paid: true },
   { id: 'pdf-cropper', label: 'PDF ক্রপার', icon: Crop, paid: true },
@@ -245,6 +251,15 @@ function AppShell() {
               <PhotoStudio onOpenSubscription={() => navigate('subscription')} />
             </PaidToolGate>
           )}
+          {section === 'multi-passport' && (
+            <PaidToolGate
+              toolName="মাল্টিপল পাসপোর্ট ফটো মেকার (সর্বোচ্চ ৬ জন)"
+              description="একই A4 বা 4×6 পেজে সর্বোচ্চ ৬ জন আলাদা মানুষের পাসপোর্ট ছবি — ক্রপ, AI এনহ্যান্স, AI ব্যাকগ্রাউন্ড রিমুভ, নাম/তারিখ ও 300–1200 DPI প্রিন্ট।"
+              onOpenSubscription={() => navigate('subscription')}
+            >
+              <MultiplePassportStudio onOpenSubscription={() => navigate('subscription')} />
+            </PaidToolGate>
+          )}
           {section === 'card-pvc' && (
             <PaidToolGate
               toolName="PVC কার্ড ও ডকুমেন্ট স্ক্যান"
@@ -252,6 +267,15 @@ function AppShell() {
               onOpenSubscription={() => navigate('subscription')}
             >
               <CardPvcStudio onOpenSubscription={() => navigate('subscription')} />
+            </PaidToolGate>
+          )}
+          {section === 'color-aadhaar' && (
+            <PaidToolGate
+              toolName="কালার আধার প্রিন্ট / Color Aadhaar Print"
+              description="আধার PDF থেকে ফ্রন্ট ও ব্যাক অটো-ক্রপ করে সাদা (আসল) বা ত্রিবর্ণ (কালার) থিমে 300/600/1200 DPI, A4 ও 4×6 ফোল্ড-ল্যামিনেশন শিটে ডাউনলোড।"
+              onOpenSubscription={() => navigate('subscription')}
+            >
+              <ColorAadhaarPrintStudio onOpenSubscription={() => navigate('subscription')} />
             </PaidToolGate>
           )}
           {section === 'farmer-pvc' && (

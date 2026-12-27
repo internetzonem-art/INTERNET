@@ -12,6 +12,7 @@ import {
   Minimize2,
   Phone,
   ShieldCheck,
+  Sparkles,
   Sprout,
   Users,
 } from 'lucide-react';
@@ -45,11 +46,25 @@ export function OverviewView({ onNavigate }: OverviewViewProps) {
       icon: ImageIcon,
     },
     {
+      id: 'multi-passport',
+      title: 'মাল্টি পাসপোর্ট (সর্বোচ্চ ৬ জন)',
+      subtitle: 'একই পেজে সর্বোচ্চ ৬ জন আলাদা ব্যক্তির ছবি — ক্রপ, AI এনহ্যান্স, ব্যাকগ্রাউন্ড রিমুভ, নাম/তারিখ ও 300–1200 DPI প্রিন্ট।',
+      tag: 'নতুন · পেইড প্রো',
+      icon: Users,
+    },
+    {
       id: 'card-pvc',
       title: 'ID কার্ড, PVC ক্রপ ও স্ক্যান',
       subtitle: 'e-Aadhaar, PAN, Voter, Ration PDF (পাসওয়ার্ড সহ) ক্রপ, বাল্ক ZIP ও A4 স্ক্যানার।',
       tag: 'CR80 সাইজ · 300 DPI',
       icon: CreditCard,
+    },
+    {
+      id: 'color-aadhaar',
+      title: 'কালার আধার প্রিন্ট (Tricolor)',
+      subtitle: 'আধার PDF → ফ্রন্ট ও ব্যাক অটো-ক্রপ, সাদা (আসল) ও ত্রিবর্ণ থিমে 300/600/1200 DPI, A4 ও 4×6 ফোল্ড শিট।',
+      tag: 'নতুন · 600/1200 DPI',
+      icon: Sparkles,
     },
     {
       id: 'farmer-pvc',

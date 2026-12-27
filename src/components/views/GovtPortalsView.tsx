@@ -16,6 +16,7 @@ import {
   PortalLink,
 } from '../../data/catalog';
 import { apiRequest } from '../../lib/api';
+import { scheduleAutoCloudBackup } from '../../lib/cloudVault';
 import { useAuth } from '../../contexts/AuthContext';
 import { isSafePortalUrl, makeSafeDocId } from '../../lib/types';
 
@@ -64,6 +65,7 @@ export function GovtPortalsView() {
       });
       setPortals(Array.isArray(res.portals) ? res.portals : nextList);
       setIsCustom(true);
+      scheduleAutoCloudBackup();
       setFeedback({ kind: 'ok', text: okMessage });
       return true;
     } catch (err) {
@@ -94,6 +96,7 @@ export function GovtPortalsView() {
       });
       setPortals(GOVT_PORTALS);
       setIsCustom(false);
+      scheduleAutoCloudBackup();
       setFeedback({ kind: 'ok', text: 'ডিফল্ট সরকারি ওয়েবসাইট তালিকা পুনরায় চালু হয়েছে।' });
     } catch (err) {
       setFeedback({

@@ -909,6 +909,71 @@ function wrapText(
 }
 
 const FONT_STACK = '"Hind Siliguri", "Plus Jakarta Sans", sans-serif';
+const AGRISTACK_LOGO_PATH = '/assets/aistudio/Agristack_header_logo__1__210eb96d.png';
+
+let cachedAgriStackLogoPromise: Promise<HTMLImageElement | null> | null = null;
+
+function loadAgriStackLogo(): Promise<HTMLImageElement | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (!cachedAgriStackLogoPromise) {
+    cachedAgriStackLogoPromise = new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => {
+        cachedAgriStackLogoPromise = null;
+        resolve(null);
+      };
+      img.src = AGRISTACK_LOGO_PATH;
+    });
+  }
+  return cachedAgriStackLogoPromise;
+}
+
+function drawAgriStackCornerLogo(
+  ctx: CanvasRenderingContext2D,
+  logo: HTMLImageElement | null,
+  bW: number,
+  headerH: number
+) {
+  if (!logo || logo.width <= 0 || logo.height <= 0) return;
+
+  const badgeW = 196;
+  const badgeH = 62;
+  const badgeX = bW - badgeW - 22;
+  const badgeY = (headerH - badgeH) / 2;
+
+  ctx.save();
+  // Clean white rounded badge so dark green & yellow logo reads crisply on every theme color
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.18)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 2;
+  drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 12);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.97)';
+  ctx.fill();
+  ctx.restore();
+
+  drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 12);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const padX = 12;
+  const padY = 8;
+  const maxW = badgeW - padX * 2;
+  const maxH = badgeH - padY * 2;
+  const ratio = Math.min(maxW / logo.width, maxH / logo.height);
+  const drawW = logo.width * ratio;
+  const drawH = logo.height * ratio;
+  const dx = badgeX + (badgeW - drawW) / 2;
+  const dy = badgeY + (badgeH - drawH) / 2;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(logo, dx, dy, drawW, drawH);
+  ctx.restore();
+}
 
 /**
  * Render exact CR80 (85.6 × 54 mm) Farmer Card Front or Back side.
@@ -926,6 +991,7 @@ export async function renderFarmerCardSide(
   if (typeof document !== 'undefined' && document.fonts) {
     await document.fonts.ready;
   }
+  const agriStackLogo = await loadAgriStackLogo();
 
   // Exact CR80 ratio 85.6 : 54 -> 1011 × 638 @ 300 DPI, 2022 × 1275 @ 600 DPI
   const W = dpiScale === 2 ? 2022 : 1011;
@@ -979,16 +1045,18 @@ export async function renderFarmerCardSide(
   );
 
   if (side === 'front') {
-    // Header title
+    // Header title (keep generous clearance for top-right AgriStack logo badge)
     ctx.fillStyle = theme.headerText;
-    ctx.font = `700 44px ${FONT_STACK}`;
+    ctx.font = `700 42px ${FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('ফার্মার রেজিস্ট্রেশন ফর্ম', bW / 2, 44);
+    ctx.fillText('ফার্মার রেজিস্ট্রেশন ফর্ম', bW / 2 - 42, 44, 680);
 
     ctx.fillStyle = theme.headerSub;
-    ctx.font = `600 18px ${FONT_STACK}`;
-    ctx.fillText('F A R M E R   R E G I S T R A T I O N   F O R M', bW / 2, 84);
+    ctx.font = `600 17px ${FONT_STACK}`;
+    ctx.fillText('F A R M E R   R E G I S T R A T I O N   F O R M', bW / 2 - 42, 84, 660);
+
+    drawAgriStackCornerLogo(ctx, agriStackLogo, bW, headerH);
 
     // Left photo box
     const px = 32;
@@ -1150,10 +1218,12 @@ export async function renderFarmerCardSide(
   } else {
     // BACK SIDE: Land Ownership Summary + Consent (Annexure)
     ctx.fillStyle = theme.headerText;
-    ctx.font = `700 40px ${FONT_STACK}`;
-    ctx.textAlign = 'center';
+    ctx.font = `700 36px ${FONT_STACK}`;
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('জমির তথ্য / Land Ownership Summary', bW / 2, headerH / 2 + 2);
+    ctx.fillText('জমির তথ্য / Land Ownership Summary', 32, headerH / 2 + 2, bW - 266);
+
+    drawAgriStackCornerLogo(ctx, agriStackLogo, bW, headerH);
 
     // Two prominent stat cards
     const cardY = 136;

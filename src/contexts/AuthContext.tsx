@@ -1,5 +1,17 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { apiRequest, setAuthToken } from '../lib/api';
+import {
+  auth,
+  logOutFirebase,
+  signInWithGoogle,
+} from '../lib/firebase';
+import {
+  backupSnapshotToFirestore,
+  isFirebaseAdminEmail,
+  loadSnapshotFromFirestore,
+  scheduleAutoCloudBackup,
+  StoreSnapshot,
+} from '../lib/cloudVault';
 import { SubscriberRecord, WorkToolKey, effectiveSubscriberStatus } from '../lib/types';
 import { logCustomerWork } from '../lib/workTracker';
 
@@ -30,6 +42,13 @@ interface AuthContextValue {
   refreshAdminStatus: () => Promise<AdminSetupStatus>;
   setupAdmin: (id: string, password: string) => Promise<void>;
   loginAdmin: (id: string, password: string) => Promise<void>;
+  loginAndRestoreWithGoogle: () => Promise<{
+    restoredAdminCred: boolean;
+    subscribersCount: number;
+    requestsCount: number;
+    paymentsCount: number;
+    workLogsCount: number;
+  }>;
   changeAdminCredentials: (currentPassword: string, newId: string, newPassword: string) => Promise<string>;
   loginCustomerWithPhone: (phone: string, password: string) => Promise<void>;
   trackWork: (tool: WorkToolKey, actionLabel: string, count?: number) => void;
@@ -90,6 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSubscriber(null);
       setUser({ id: res.adminId, name: res.adminId, role: 'admin' });
       setAdminStatus({ configured: true, source: 'claimed' });
+      scheduleAutoCloudBackup();
     } finally {
       setAuthLoading(false);
     }
@@ -106,6 +126,63 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAuthToken(res.token);
       setSubscriber(null);
       setUser({ id: res.adminId, name: res.adminId, role: 'admin' });
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const loginAndRestoreWithGoogle = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const fbUser = await signInWithGoogle();
+      if (!fbUser.emailVerified || !isFirebaseAdminEmail(fbUser.email)) {
+        await logOutFirebase();
+        throw new Error('এই Google অ্যাকাউন্টটি অ্যাডমিন মালিকের সাথে মিলছে না।');
+      }
+      const idToken = await fbUser.getIdToken(true);
+      let cloudSnapshot: StoreSnapshot | null = null;
+      try {
+        cloudSnapshot = await loadSnapshotFromFirestore();
+      } catch {
+        // Cloud vault may be empty on very first use — still allow admin recovery & initial push
+        cloudSnapshot = null;
+      }
+
+      const res = await apiRequest<{
+        ok: boolean;
+        token: string;
+        adminId: string;
+        summary: {
+          restoredAdminCred: boolean;
+          subscribersCount: number;
+          requestsCount: number;
+          paymentsCount: number;
+          workLogsCount: number;
+        };
+        snapshot: StoreSnapshot;
+      }>('/api/admin/firebase-restore', {
+        method: 'POST',
+        body: JSON.stringify({
+          idToken,
+          snapshot: cloudSnapshot,
+        }),
+      });
+
+      setAuthToken(res.token);
+      setSubscriber(null);
+      setUser({ id: res.adminId, name: res.adminId, role: 'admin' });
+      setAdminStatus({ configured: true, source: res.summary.restoredAdminCred ? 'claimed' : 'env' });
+
+      // Push merged latest snapshot back to Firestore so both sides stay 100% synced
+      if (auth.currentUser?.emailVerified) {
+        try {
+          await backupSnapshotToFirestore(res.snapshot);
+        } catch (err) {
+          console.warn('Cloud push after restore skipped:', err instanceof Error ? err.message : err);
+        }
+      }
+      return res.summary;
     } finally {
       setAuthLoading(false);
     }
@@ -133,6 +210,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAuthToken(res.token);
       setUser({ id: res.adminId, name: res.adminId, role: 'admin' });
       setAdminStatus({ configured: true, source: 'claimed' });
+      // Immediately back up updated hashed admin password to Firestore if signed in
+      if (auth.currentUser?.emailVerified && isFirebaseAdminEmail(auth.currentUser.email)) {
+        try {
+          const snap = await apiRequest<StoreSnapshot>('/api/admin/export-snapshot');
+          await backupSnapshotToFirestore(snap);
+        } catch (err) {
+          console.warn('Immediate admin cred cloud sync skipped:', err instanceof Error ? err.message : err);
+        }
+      }
       return res.adminId;
     } finally {
       setAuthLoading(false);
@@ -227,6 +313,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshAdminStatus,
         setupAdmin,
         loginAdmin,
+        loginAndRestoreWithGoogle,
         changeAdminCredentials,
         loginCustomerWithPhone,
         trackWork,
