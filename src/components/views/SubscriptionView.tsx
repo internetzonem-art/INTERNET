@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, MessageCircle, Phone, Send, ShieldCheck } from 'lucide-react';
+import { Check, Copy, Download, MessageCircle, Phone, QrCode, Send, ShieldCheck } from 'lucide-react';
 import { CONTACT_PHONE, PLAN_DAYS, PLAN_PRICE } from '../../lib/firebase';
 import {
   createSubscriptionRequestClient,
@@ -14,6 +14,8 @@ import {
   formatDateBn,
   isValidPhoneNumber,
 } from '../../lib/types';
+
+const PAYMENT_QR_PATH = '/assets/aistudio/WhatsApp_Image_2026-12-27_at_1.30.13_PM_0329787f.jpeg';
 
 export function SubscriptionView() {
   const { user, isAdmin, subscriber, setCustomerLoginOpen, refreshSubscription } = useAuth();
@@ -158,11 +160,42 @@ export function SubscriptionView() {
             </p>
           </div>
 
+          {/* Payment QR Code Box */}
+          <div className="bg-white border-2 border-green-200 rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-green-900">
+                <QrCode className="w-4 h-4 text-green-700 shrink-0" />
+                <span className="text-sm font-bold">স্ক্যান করে পেমেন্ট করুন (UPI QR)</span>
+              </div>
+              <a
+                href={PAYMENT_QR_PATH}
+                download="Internetzone-Payment-QR.jpeg"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-green-50 border border-green-300 text-green-900 rounded-lg hover:bg-green-100 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                QR ডাউনলোড
+              </a>
+            </div>
+            <div className="flex flex-col items-center">
+              <div className="w-full max-w-[260px] bg-white border border-slate-200 rounded-xl p-2 shadow-sm">
+                <img
+                  src={PAYMENT_QR_PATH}
+                  alt="Internet Zone PhonePe BHIM UPI Payment QR Code"
+                  className="w-full h-auto block rounded-lg object-contain"
+                />
+              </div>
+              <p className="text-xs text-slate-600 text-center mt-3">
+                PhonePe, Google Pay, Paytm বা যেকোনো BHIM UPI অ্যাপ দিয়ে QR স্ক্যান করে{' '}
+                <strong className="font-mono text-green-900">₹{PLAN_PRICE}</strong> পেমেন্ট করুন।
+              </p>
+            </div>
+          </div>
+
           <div className="space-y-2.5 text-sm text-slate-700">
             <h3 className="text-xs font-semibold text-slate-900">কীভাবে অ্যাক্টিভ করবেন?</h3>
             <ol className="space-y-2 list-decimal list-inside text-xs leading-relaxed">
               <li>
-                উপরের <strong>{CONTACT_PHONE}</strong> নম্বরে <strong>₹{PLAN_PRICE}</strong> ম্যানুয়াল পেমেন্ট করুন।
+                উপরের QR কোড স্ক্যান করে অথবা <strong>{CONTACT_PHONE}</strong> নম্বরে <strong>₹{PLAN_PRICE}</strong> ম্যানুয়াল পেমেন্ট করুন।
               </li>
               <li>WhatsApp-এ আপনার নাম, ইমেইল ও পেমেন্ট তথ্য জানান অথবা পাশের ফর্মে রিকোয়েস্ট পাঠান।</li>
               <li>অ্যাডমিন ম্যানুয়ালি যাচাই করে আপনার অ্যাকাউন্টটি ৩০ দিনের জন্য অ্যাক্টিভ করে দেবেন।</li>
