@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, MessageCircle, Phone, Send, ShieldCheck } from 'lucide-react';
 import { CONTACT_PHONE, PLAN_DAYS, PLAN_PRICE } from '../../lib/firebase';
-import { apiRequest } from '../../lib/api';
+import {
+  createSubscriptionRequestClient,
+  getMyRequestsClient,
+} from '../../lib/clientStore';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   PaymentMethod,
@@ -36,18 +39,7 @@ export function SubscriptionView() {
       setMyRequests([]);
       return;
     }
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await apiRequest<{ requests: SubscriptionRequestRecord[] }>('/api/requests/mine');
-        if (!cancelled) setMyRequests(res.requests);
-      } catch (err) {
-        console.error('Could not load user requests:', err);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    setMyRequests(getMyRequestsClient(user.phone));
   }, [user]);
 
   const copyPhone = async () => {
@@ -69,18 +61,17 @@ export function SubscriptionView() {
     }
     setSubmitting(true);
     try {
-      const res = await apiRequest<{ request: SubscriptionRequestRecord }>('/api/requests', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: name.trim().slice(0, 100),
-          phone: phone.trim().slice(0, 20),
-          email: (user?.email ?? '').toLowerCase().slice(0, 120),
-          centerName: centerName.trim().slice(0, 120),
-          paymentMethod,
-          transactionRef: transactionRef.trim().slice(0, 120),
-        }),
+      const created = createSubscriptionRequestClient({
+        uid: user?.id ?? `guest_${Date.now()}`,
+        name: name.trim().slice(0, 100),
+        phone: phone.trim().slice(0, 20),
+        email: (user?.email ?? '').toLowerCase().slice(0, 120),
+        centerName: centerName.trim().slice(0, 120),
+        paymentMethod,
+        transactionRef: transactionRef.trim().slice(0, 120),
+        amount: PLAN_PRICE,
       });
-      setMyRequests((prev) => [res.request, ...prev]);
+      setMyRequests((prev) => [created, ...prev]);
       setTransactionRef('');
       setFeedback({
         type: 'ok',

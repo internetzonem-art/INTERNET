@@ -43,7 +43,18 @@ import {
   loadSnapshotFromFirestore,
   scheduleAutoCloudBackup,
 } from '../../lib/cloudVault';
-import { apiRequest } from '../../lib/api';
+import {
+  approveRequestClient,
+  createCustomerClient,
+  deleteCustomerClient,
+  exportLocalSnapshot,
+  getDashboardDataClient,
+  importLocalSnapshot,
+  rejectRequestClient,
+  renewCustomerClient,
+  saveBannerClient,
+  updateCustomerClient,
+} from '../../lib/clientStore';
 import { useAuth } from '../../contexts/AuthContext';
 import { BANNER_STYLE_MAP, NoticeBannerBar } from '../TopNoticeBanner';
 import { HomeAdBannerManager } from '../HomeAdBannerManager';
@@ -112,13 +123,7 @@ export function AdminDashboard() {
     setLoading(true);
     setActionError('');
     try {
-      const data = await apiRequest<{
-        subscribers: SubscriberRecord[];
-        requests: SubscriptionRequestRecord[];
-        payments: PaymentLedgerRecord[];
-        workLogs: WorkLogRecord[];
-        banner: SiteBannerConfig | null;
-      }>('/api/admin/dashboard');
+      const data = getDashboardDataClient();
 
       const subs = [...data.subscribers].sort((a, b) => (a.expiryDate > b.expiryDate ? 1 : -1));
       setSubscribers(subs);
@@ -228,9 +233,7 @@ export function AdminDashboard() {
   const renew30Days = async (sub: SubscriberRecord) => {
     setActionError('');
     try {
-      await apiRequest(`/api/admin/customers/${encodeURIComponent(sub.id)}/renew`, {
-        method: 'POST',
-      });
+      renewCustomerClient(sub.id, user?.id || 'ADMIN');
       scheduleAutoCloudBackup();
       await loadAll();
     } catch (err) {
@@ -241,10 +244,7 @@ export function AdminDashboard() {
   const setSubStatus = async (sub: SubscriberRecord, status: SubscriptionStatus) => {
     setActionError('');
     try {
-      await apiRequest(`/api/admin/customers/${encodeURIComponent(sub.id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status }),
-      });
+      await updateCustomerClient(sub.id, { status });
       scheduleAutoCloudBackup();
       await loadAll();
     } catch (err) {
@@ -255,9 +255,7 @@ export function AdminDashboard() {
   const removeSub = async (sub: SubscriberRecord) => {
     setActionError('');
     try {
-      await apiRequest(`/api/admin/customers/${encodeURIComponent(sub.id)}`, {
-        method: 'DELETE',
-      });
+      deleteCustomerClient(sub.id);
       void deleteCloudSubscriber(sub.id).catch(() => {});
       scheduleAutoCloudBackup();
       await loadAll();
@@ -269,9 +267,7 @@ export function AdminDashboard() {
   const approveRequest = async (req: SubscriptionRequestRecord) => {
     setActionError('');
     try {
-      await apiRequest(`/api/admin/requests/${encodeURIComponent(req.id)}/approve`, {
-        method: 'POST',
-      });
+      approveRequestClient(req.id, user?.id || 'ADMIN');
       scheduleAutoCloudBackup();
       await loadAll();
     } catch (err) {
@@ -282,9 +278,7 @@ export function AdminDashboard() {
   const rejectRequest = async (req: SubscriptionRequestRecord) => {
     setActionError('');
     try {
-      await apiRequest(`/api/admin/requests/${encodeURIComponent(req.id)}/reject`, {
-        method: 'POST',
-      });
+      rejectRequestClient(req.id);
       scheduleAutoCloudBackup();
       await loadAll();
     } catch (err) {
@@ -1106,20 +1100,17 @@ function NoticeBannerManager({
 
     setSaving(true);
     try {
-      const res = await apiRequest<{ banner: SiteBannerConfig }>('/api/admin/banner', {
-        method: 'PUT',
-        body: JSON.stringify({
-          enabled: nextEnabled,
-          message: trimmedMsg,
-          type,
-          marquee,
-          linkLabel: trimmedLabel,
-          linkUrl: trimmedUrl,
-        }),
+      const savedBanner = await saveBannerClient({
+        enabled: nextEnabled,
+        message: trimmedMsg,
+        type,
+        marquee,
+        linkLabel: trimmedLabel,
+        linkUrl: trimmedUrl,
       });
       setEnabled(nextEnabled);
       setMessage(trimmedMsg);
-      onSaved(res.banner);
+      onSaved(savedBanner);
       window.dispatchEvent(new Event('iz-banner-updated'));
       scheduleAutoCloudBackup();
       setStatusMsg({
@@ -1368,22 +1359,19 @@ function SubscriberFormModal({
     try {
       const normalizedPhone = normalizePhoneDigits(phone);
       if (editing) {
-        await apiRequest(`/api/admin/customers/${encodeURIComponent(editing.id)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            name: name.trim().slice(0, 100),
-            phone: normalizedPhone,
-            email: email.trim().toLowerCase().slice(0, 120),
-            centerName: centerName.trim().slice(0, 120),
-            status,
-            planDays: Math.max(1, Math.min(3650, Number(planDays))),
-            amountPaid: Math.max(0, Math.min(100000, Number(amountPaid))),
-            startDate,
-            expiryDate,
-            paymentMethod,
-            paymentNote: paymentNote.trim().slice(0, 250),
-            ...(loginPassword ? { newPassword: loginPassword } : {}),
-          }),
+        await updateCustomerClient(editing.id, {
+          name: name.trim().slice(0, 100),
+          phone: normalizedPhone,
+          email: email.trim().toLowerCase().slice(0, 120),
+          centerName: centerName.trim().slice(0, 120),
+          status,
+          planDays: Math.max(1, Math.min(3650, Number(planDays))),
+          amountPaid: Math.max(0, Math.min(100000, Number(amountPaid))),
+          startDate,
+          expiryDate,
+          paymentMethod,
+          paymentNote: paymentNote.trim().slice(0, 250),
+          ...(loginPassword ? { newPassword: loginPassword } : {}),
         });
         await onSaved(
           loginPassword
@@ -1392,22 +1380,20 @@ function SubscriberFormModal({
         );
         scheduleAutoCloudBackup();
       } else {
-        await apiRequest('/api/admin/customers', {
-          method: 'POST',
-          body: JSON.stringify({
-            name: name.trim().slice(0, 100),
-            phone: normalizedPhone,
-            password: loginPassword,
-            email: email.trim().toLowerCase().slice(0, 120),
-            centerName: centerName.trim().slice(0, 120),
-            status,
-            planDays: Math.max(1, Math.min(3650, Number(planDays))),
-            amountPaid: Math.max(0, Math.min(100000, Number(amountPaid))),
-            startDate,
-            expiryDate,
-            paymentMethod,
-            paymentNote: paymentNote.trim().slice(0, 250),
-          }),
+        await createCustomerClient({
+          name: name.trim().slice(0, 100),
+          phone: normalizedPhone,
+          password: loginPassword,
+          email: email.trim().toLowerCase().slice(0, 120),
+          centerName: centerName.trim().slice(0, 120),
+          status,
+          planDays: Math.max(1, Math.min(3650, Number(planDays))),
+          amountPaid: Math.max(0, Math.min(100000, Number(amountPaid))),
+          startDate,
+          expiryDate,
+          paymentMethod,
+          paymentNote: paymentNote.trim().slice(0, 250),
+          recordedBy: 'ADMIN',
         });
         await onSaved({ name: name.trim(), phone: normalizedPhone, expiryDate });
         scheduleAutoCloudBackup();
@@ -1810,7 +1796,7 @@ function CloudBackupVaultCard({ onRestored }: { onRestored: () => void }) {
     setBusy(true);
     setMsg(null);
     try {
-      const snapshot = await apiRequest<StoreSnapshot>('/api/admin/export-snapshot');
+      const snapshot = exportLocalSnapshot();
       const s = await backupSnapshotToFirestore(snapshot);
       setSummary(s);
       setMsg({
@@ -1829,23 +1815,11 @@ function CloudBackupVaultCard({ onRestored }: { onRestored: () => void }) {
     setMsg(null);
     try {
       const snapshot = await loadSnapshotFromFirestore();
-      const res = await apiRequest<{
-        ok: boolean;
-        summary: {
-          restoredAdminCred: boolean;
-          subscribersCount: number;
-          requestsCount: number;
-          paymentsCount: number;
-          workLogsCount: number;
-        };
-      }>('/api/admin/import-snapshot', {
-        method: 'POST',
-        body: JSON.stringify({ snapshot, mode: 'merge' }),
-      });
+      const summary = importLocalSnapshot(snapshot, 'merge');
       onRestored();
       setMsg({
         kind: 'ok',
-        text: `ক্লাউড থেকে সফলভাবে ফেরত আনা হয়েছে! (মোট ${res.summary.subscribersCount} জন ইউজার, ${res.summary.paymentsCount}টি পেমেন্ট${res.summary.restoredAdminCred ? ' ও অ্যাডমিন পাসওয়ার্ড' : ''})`,
+        text: `ক্লাউড থেকে সফলভাবে ফেরত আনা হয়েছে! (মোট ${summary.subscribersCount} জন ইউজার, ${summary.paymentsCount}টি পেমেন্ট${summary.restoredAdminCred ? ' ও অ্যাডমিন পাসওয়ার্ড' : ''})`,
       });
     } catch (err) {
       setMsg({ kind: 'err', text: err instanceof Error ? err.message : 'ক্লাউড থেকে রিস্টোর ব্যর্থ হয়েছে।' });
@@ -1858,7 +1832,7 @@ function CloudBackupVaultCard({ onRestored }: { onRestored: () => void }) {
     setBusy(true);
     setMsg(null);
     try {
-      const snapshot = await apiRequest<StoreSnapshot>('/api/admin/export-snapshot');
+      const snapshot = exportLocalSnapshot();
       downloadBackupJson(snapshot);
       setMsg({ kind: 'ok', text: 'ব্যাকআপ JSON ফাইল ডাউনলোড হয়েছে।' });
     } catch (err) {
@@ -1877,17 +1851,11 @@ function CloudBackupVaultCard({ onRestored }: { onRestored: () => void }) {
     try {
       const text = await file.text();
       const snapshot = JSON.parse(text) as StoreSnapshot;
-      const res = await apiRequest<{
-        ok: boolean;
-        summary: { subscribersCount: number; paymentsCount: number; restoredAdminCred: boolean };
-      }>('/api/admin/import-snapshot', {
-        method: 'POST',
-        body: JSON.stringify({ snapshot, mode: 'merge' }),
-      });
+      const summary = importLocalSnapshot(snapshot, 'merge');
       onRestored();
       setMsg({
         kind: 'ok',
-        text: `ফাইল থেকে রিস্টোর সফল! (${res.summary.subscribersCount} জন ইউজার, ${res.summary.paymentsCount}টি পেমেন্ট)`,
+        text: `ফাইল থেকে রিস্টোর সফল! (${summary.subscribersCount} জন ইউজার, ${summary.paymentsCount}টি পেমেন্ট)`,
       });
     } catch (err) {
       setMsg({ kind: 'err', text: err instanceof Error ? err.message : 'সঠিক ব্যাকআপ JSON ফাইল দিন।' });

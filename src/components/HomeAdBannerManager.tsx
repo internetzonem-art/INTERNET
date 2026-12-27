@@ -7,7 +7,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { apiRequest } from '../lib/api';
+import { fetchPublicAds, saveAdsClient } from '../lib/clientStore';
 import { scheduleAutoCloudBackup } from '../lib/cloudVault';
 import { CONTACT_PHONE } from '../lib/firebase';
 import {
@@ -74,8 +74,8 @@ export function HomeAdBannerManager() {
     let active = true;
     (async () => {
       try {
-        const res = await apiRequest<{ ads: HomeAdBanner[] }>('/api/ads');
-        if (active && Array.isArray(res.ads)) setAds(res.ads);
+        const loaded = await fetchPublicAds();
+        if (active && Array.isArray(loaded)) setAds(loaded);
       } catch {
         // Ignore transient fetch error
       } finally {
@@ -91,11 +91,7 @@ export function HomeAdBannerManager() {
     setSaving(true);
     setStatusMsg(null);
     try {
-      const res = await apiRequest<{ ads: HomeAdBanner[] }>('/api/admin/ads', {
-        method: 'PUT',
-        body: JSON.stringify({ ads: nextAds }),
-      });
-      const updated = Array.isArray(res.ads) ? res.ads : nextAds;
+      const updated = await saveAdsClient(nextAds);
       setAds(updated);
       window.dispatchEvent(new CustomEvent('iz-ads-updated', { detail: updated }));
       scheduleAutoCloudBackup();

@@ -324,16 +324,60 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(paymentId);
     }
 
-    // Global top notice banner — public get for single known doc, admin-only write
+    function isValidPublicAdBanner(data) {
+      return data.keys().hasAll(['id', 'enabled', 'title', 'subtitle', 'imageUrl', 'ctaLabel', 'ctaUrl', 'theme', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'enabled', 'title', 'subtitle', 'imageUrl', 'ctaLabel', 'ctaUrl', 'theme', 'updatedBy', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.enabled is bool &&
+        data.title is string && data.title.size() <= 100 &&
+        data.subtitle is string && data.subtitle.size() <= 240 &&
+        data.imageUrl is string && data.imageUrl.size() <= 450000 &&
+        data.ctaLabel is string && data.ctaLabel.size() <= 40 &&
+        isValidSafeUrl(data.ctaUrl) &&
+        data.theme in ['lime', 'blue', 'amber', 'slate'] &&
+        data.updatedBy == request.auth.uid &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSitePortals(data) {
+      return data.keys().hasAll(['portals', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['portals', 'updatedBy', 'updatedAt']) &&
+        data.portals is list && data.portals.size() <= 120 &&
+        data.updatedBy == request.auth.uid &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSiteFormsGuides(data) {
+      return data.keys().hasAll(['updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['forms', 'guides', 'updatedBy', 'updatedAt']) &&
+        (!('forms' in data) || (data.forms is list && data.forms.size() <= 60)) &&
+        (!('guides' in data) || (data.guides is list && data.guides.size() <= 60)) &&
+        data.updatedBy == request.auth.uid &&
+        data.updatedAt == request.time;
+    }
+
+    // Global public site config (banner, portals, formsGuides) — public get for known docs, admin-only write
     match /siteConfig/{docId} {
-      allow get: if docId == 'banner';
+      allow get: if docId in ['banner', 'portals', 'formsGuides'];
       allow list: if false;
+      allow create, update: if isAdmin() && (
+        (docId == 'banner' &&
+          isValidSiteBanner(incoming()) &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().updatedAt == request.time) ||
+        (docId == 'portals' && isValidSitePortals(incoming())) ||
+        (docId == 'formsGuides' && isValidSiteFormsGuides(incoming()))
+      );
+      allow delete: if isAdmin() && docId in ['banner', 'portals', 'formsGuides'];
+    }
+
+    // Public home page marketing ad banners — stored individually to avoid 1MB doc limit
+    match /publicAds/{adId} {
+      allow get, list: if true;
       allow create, update: if isAdmin() &&
-        docId == 'banner' &&
-        isValidSiteBanner(incoming()) &&
-        incoming().updatedBy == request.auth.uid &&
-        incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && docId == 'banner';
+        isValidId(adId) &&
+        isValidPublicAdBanner(incoming());
+      allow delete: if isAdmin() && isValidId(adId);
     }
 
     // Append-only customer work count logs — zero files/photos stored

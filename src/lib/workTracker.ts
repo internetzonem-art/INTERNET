@@ -1,4 +1,3 @@
-import { apiRequest, getAuthToken } from './api';
 import { WorkToolKey } from './types';
 
 interface LogWorkParams {
@@ -8,25 +7,9 @@ interface LogWorkParams {
 }
 
 /**
- * Records a lightweight work count entry via the server API.
- * ZERO PDFs, photos, or personal document content ever leave the browser.
+ * Lightweight work logger hook stub kept for compatibility.
+ * Actual customer work logs are written purely client-side via AuthContext.trackWork().
  */
-export async function logCustomerWork({
-  tool,
-  actionLabel,
-  count = 1,
-}: LogWorkParams): Promise<void> {
-  if (!getAuthToken()) return;
-  try {
-    await apiRequest('/api/work/log', {
-      method: 'POST',
-      body: JSON.stringify({
-        tool,
-        actionLabel: actionLabel.trim().slice(0, 80) || tool,
-        count: Math.max(1, Math.min(100, Math.round(count))),
-      }),
-    });
-  } catch (err) {
-    console.warn('Work log skipped:', err instanceof Error ? err.message : err);
-  }
+export async function logCustomerWork(_params: LogWorkParams): Promise<void> {
+  // No custom backend route required.
 }

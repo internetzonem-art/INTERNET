@@ -6,7 +6,7 @@ import {
   Megaphone,
   X,
 } from 'lucide-react';
-import { apiRequest } from '../lib/api';
+import { fetchPublicBanner } from '../lib/clientStore';
 import { SiteBannerConfig, SiteBannerType, isSafeBannerUrl } from '../lib/types';
 
 export const BANNER_STYLE_MAP: Record<
@@ -117,8 +117,8 @@ export function TopNoticeBanner() {
 
   const loadBanner = useCallback(async () => {
     try {
-      const data = await apiRequest<{ banner: SiteBannerConfig | null }>('/api/banner');
-      setBanner(data.banner);
+      const next = await fetchPublicBanner();
+      setBanner(next);
     } catch {
       // ignore transient network error
     }

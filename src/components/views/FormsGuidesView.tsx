@@ -17,7 +17,7 @@ import {
   FormTemplate,
   QuickGuide,
 } from '../../data/catalog';
-import { apiRequest } from '../../lib/api';
+import { fetchPublicFormsGuides, saveFormsGuidesClient } from '../../lib/clientStore';
 import { scheduleAutoCloudBackup } from '../../lib/cloudVault';
 import { useAuth } from '../../contexts/AuthContext';
 import { isSafePortalUrl, makeSafeDocId } from '../../lib/types';
@@ -48,10 +48,7 @@ export function FormsGuidesView() {
     let active = true;
     (async () => {
       try {
-        const res = await apiRequest<{
-          forms: FormTemplate[] | null;
-          guides: QuickGuide[] | null;
-        }>('/api/forms-guides');
+        const res = await fetchPublicFormsGuides();
         if (!active) return;
         if (Array.isArray(res.forms)) {
           setForms(res.forms);
@@ -77,13 +74,7 @@ export function FormsGuidesView() {
     setSaving(true);
     setFeedback(null);
     try {
-      const res = await apiRequest<{ forms: FormTemplate[] | null }>(
-        '/api/admin/forms-guides',
-        {
-          method: 'PUT',
-          body: JSON.stringify({ forms: nextForms }),
-        }
-      );
+      const res = await saveFormsGuidesClient({ forms: nextForms });
       const updated = Array.isArray(res.forms) ? res.forms : nextForms;
       setForms(updated);
       setCustomFormsActive(true);
@@ -108,13 +99,7 @@ export function FormsGuidesView() {
     setSaving(true);
     setFeedback(null);
     try {
-      const res = await apiRequest<{ guides: QuickGuide[] | null }>(
-        '/api/admin/forms-guides',
-        {
-          method: 'PUT',
-          body: JSON.stringify({ guides: nextGuides }),
-        }
-      );
+      const res = await saveFormsGuidesClient({ guides: nextGuides });
       const updated = Array.isArray(res.guides) ? res.guides : nextGuides;
       setGuides(updated);
       setCustomGuidesActive(true);
@@ -137,10 +122,7 @@ export function FormsGuidesView() {
     setConfirmReset(null);
     setFeedback(null);
     try {
-      await apiRequest('/api/admin/forms-guides', {
-        method: 'PUT',
-        body: JSON.stringify({ reset: target }),
-      });
+      await saveFormsGuidesClient(target === 'forms' ? { forms: null } : { guides: null });
       if (target === 'forms') {
         setForms(FORMS_AND_TEMPLATES);
         setCustomFormsActive(false);

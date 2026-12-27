@@ -17,7 +17,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase';
-import { apiRequest } from './api';
+import { exportLocalSnapshot } from './clientStore';
 import {
   HomeAdBanner,
   PaymentLedgerRecord,
@@ -500,7 +500,7 @@ export function scheduleAutoCloudBackup(): void {
   autoSyncTimer = window.setTimeout(async () => {
     autoSyncTimer = null;
     try {
-      const snapshot = await apiRequest<StoreSnapshot>('/api/admin/export-snapshot');
+      const snapshot = exportLocalSnapshot();
       await backupSnapshotToFirestore(snapshot);
     } catch (err) {
       console.warn('Auto cloud backup skipped:', err instanceof Error ? err.message : err);

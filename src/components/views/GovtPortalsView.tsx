@@ -15,7 +15,7 @@ import {
   PortalCategoryId,
   PortalLink,
 } from '../../data/catalog';
-import { apiRequest } from '../../lib/api';
+import { fetchPublicPortals, savePortalsClient } from '../../lib/clientStore';
 import { scheduleAutoCloudBackup } from '../../lib/cloudVault';
 import { useAuth } from '../../contexts/AuthContext';
 import { isSafePortalUrl, makeSafeDocId } from '../../lib/types';
@@ -37,10 +37,10 @@ export function GovtPortalsView() {
     let active = true;
     (async () => {
       try {
-        const res = await apiRequest<{ portals: PortalLink[] | null }>('/api/portals');
+        const loaded = await fetchPublicPortals();
         if (!active) return;
-        if (Array.isArray(res.portals)) {
-          setPortals(res.portals);
+        if (Array.isArray(loaded)) {
+          setPortals(loaded);
           setIsCustom(true);
         } else {
           setPortals(GOVT_PORTALS);
@@ -59,11 +59,8 @@ export function GovtPortalsView() {
     setSaving(true);
     setFeedback(null);
     try {
-      const res = await apiRequest<{ portals: PortalLink[] | null }>('/api/admin/portals', {
-        method: 'PUT',
-        body: JSON.stringify({ portals: nextList }),
-      });
-      setPortals(Array.isArray(res.portals) ? res.portals : nextList);
+      const saved = await savePortalsClient(nextList);
+      setPortals(Array.isArray(saved) ? saved : nextList);
       setIsCustom(true);
       scheduleAutoCloudBackup();
       setFeedback({ kind: 'ok', text: okMessage });
@@ -90,10 +87,7 @@ export function GovtPortalsView() {
     setFeedback(null);
     setConfirmReset(false);
     try {
-      await apiRequest('/api/admin/portals', {
-        method: 'PUT',
-        body: JSON.stringify({ reset: true }),
-      });
+      await savePortalsClient(null);
       setPortals(GOVT_PORTALS);
       setIsCustom(false);
       scheduleAutoCloudBackup();

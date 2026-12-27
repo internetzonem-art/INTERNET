@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
-import { apiRequest } from '../lib/api';
+import { fetchPublicAds } from '../lib/clientStore';
 import { HomeAdBanner, HomeAdTheme, isSafeAdImageUrl, isSafeBannerUrl } from '../lib/types';
 
 export const AD_THEME_STYLES: Record<
@@ -158,9 +158,9 @@ export function HomeAdBannerCarousel() {
     let active = true;
     (async () => {
       try {
-        const res = await apiRequest<{ ads: HomeAdBanner[] }>('/api/ads');
+        const loadedAds = await fetchPublicAds();
         if (!active) return;
-        const enabledAds = Array.isArray(res.ads) ? res.ads.filter((a) => a.enabled) : [];
+        const enabledAds = Array.isArray(loadedAds) ? loadedAds.filter((a) => a.enabled) : [];
         setAds(enabledAds);
       } catch {
         // Ignore transient network errors

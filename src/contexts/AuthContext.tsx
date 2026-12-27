@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { apiRequest, setAuthToken } from '../lib/api';
+import { setAuthToken } from '../lib/api';
 import {
   auth,
   logOutFirebase,
@@ -12,8 +12,18 @@ import {
   scheduleAutoCloudBackup,
   StoreSnapshot,
 } from '../lib/cloudVault';
+import {
+  addWorkLogClient,
+  changeLocalAdminCreds,
+  exportLocalSnapshot,
+  getLocalAdminStatus,
+  getSubscriberByIdClient,
+  importLocalSnapshot,
+  loginCustomerClient,
+  setupLocalAdmin,
+  verifyLocalAdminLogin,
+} from '../lib/clientStore';
 import { SubscriberRecord, WorkToolKey, effectiveSubscriberStatus } from '../lib/types';
-import { logCustomerWork } from '../lib/workTracker';
 
 export interface AppUser {
   id: string;
@@ -71,43 +81,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
 
   const refreshAdminStatus = useCallback(async (): Promise<AdminSetupStatus> => {
-    try {
-      const data = await apiRequest<AdminSetupStatus>('/api/admin/status');
-      setAdminStatus(data);
-      return data;
-    } catch {
-      return adminStatus;
-    }
-  }, [adminStatus]);
+    const data = getLocalAdminStatus();
+    setAdminStatus(data);
+    return data;
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const data = await apiRequest<AdminSetupStatus>('/api/admin/status');
-        if (active) setAdminStatus(data);
-      } catch {
-        // ignore transient boot error
-      } finally {
-        if (active) setAuthReady(true);
-      }
-    })();
-    return () => {
-      active = false;
-    };
+    const data = getLocalAdminStatus();
+    setAdminStatus(data);
+    setAuthReady(true);
   }, []);
 
   const setupAdmin = async (id: string, password: string) => {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      const res = await apiRequest<{ token: string; adminId: string }>('/api/admin/bootstrap', {
-        method: 'POST',
-        body: JSON.stringify({ id: id.trim(), password }),
-      });
-      setAuthToken(res.token);
+      const adminId = await setupLocalAdmin(id, password);
+      setAuthToken(`local-admin:${adminId}`);
       setSubscriber(null);
-      setUser({ id: res.adminId, name: res.adminId, role: 'admin' });
+      setUser({ id: adminId, name: adminId, role: 'admin' });
       setAdminStatus({ configured: true, source: 'claimed' });
       scheduleAutoCloudBackup();
     } finally {
@@ -119,13 +111,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      const res = await apiRequest<{ token: string; adminId: string }>('/api/admin/login', {
-        method: 'POST',
-        body: JSON.stringify({ id: id.trim(), password }),
-      });
-      setAuthToken(res.token);
+      const adminId = await verifyLocalAdminLogin(id, password);
+      setAuthToken(`local-admin:${adminId}`);
       setSubscriber(null);
-      setUser({ id: res.adminId, name: res.adminId, role: 'admin' });
+      setUser({ id: adminId, name: adminId, role: 'admin' });
     } finally {
       setAuthLoading(false);
     }
@@ -140,49 +129,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await logOutFirebase();
         throw new Error('এই Google অ্যাকাউন্টটি অ্যাডমিন মালিকের সাথে মিলছে না।');
       }
-      const idToken = await fbUser.getIdToken(true);
+
       let cloudSnapshot: StoreSnapshot | null = null;
       try {
         cloudSnapshot = await loadSnapshotFromFirestore();
       } catch {
-        // Cloud vault may be empty on very first use — still allow admin recovery & initial push
+        // Cloud vault may be empty on very first use — still allow admin login & initial push
         cloudSnapshot = null;
       }
 
-      const res = await apiRequest<{
-        ok: boolean;
-        token: string;
-        adminId: string;
-        summary: {
-          restoredAdminCred: boolean;
-          subscribersCount: number;
-          requestsCount: number;
-          paymentsCount: number;
-          workLogsCount: number;
-        };
-        snapshot: StoreSnapshot;
-      }>('/api/admin/firebase-restore', {
-        method: 'POST',
-        body: JSON.stringify({
-          idToken,
-          snapshot: cloudSnapshot,
-        }),
-      });
+      const summary = importLocalSnapshot(cloudSnapshot, 'merge');
+      const mergedSnapshot = exportLocalSnapshot();
+      const adminId =
+        mergedSnapshot.adminCred?.id || fbUser.displayName || fbUser.email || 'ADMIN';
 
-      setAuthToken(res.token);
+      setAuthToken(`firebase-admin:${fbUser.uid}`);
       setSubscriber(null);
-      setUser({ id: res.adminId, name: res.adminId, role: 'admin' });
-      setAdminStatus({ configured: true, source: res.summary.restoredAdminCred ? 'claimed' : 'env' });
+      setUser({ id: adminId, name: adminId, email: fbUser.email || undefined, role: 'admin' });
+      setAdminStatus(getLocalAdminStatus());
 
-      // Push merged latest snapshot back to Firestore so both sides stay 100% synced
+      // Push merged latest snapshot back to Firestore so both sides stay synced
       if (auth.currentUser?.emailVerified) {
         try {
-          await backupSnapshotToFirestore(res.snapshot);
+          await backupSnapshotToFirestore(mergedSnapshot);
         } catch (err) {
           console.warn('Cloud push after restore skipped:', err instanceof Error ? err.message : err);
         }
       }
-      return res.summary;
+      return summary;
     } finally {
       setAuthLoading(false);
     }
@@ -196,30 +170,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      const res = await apiRequest<{ ok: boolean; token: string; adminId: string }>(
-        '/api/admin/change-password',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            currentPassword,
-            newId: newId.trim(),
-            newPassword,
-          }),
-        }
-      );
-      setAuthToken(res.token);
-      setUser({ id: res.adminId, name: res.adminId, role: 'admin' });
+      const adminId = await changeLocalAdminCreds(currentPassword, newId, newPassword);
+      setAuthToken(`local-admin:${adminId}`);
+      setUser({ id: adminId, name: adminId, role: 'admin' });
       setAdminStatus({ configured: true, source: 'claimed' });
       // Immediately back up updated hashed admin password to Firestore if signed in
       if (auth.currentUser?.emailVerified && isFirebaseAdminEmail(auth.currentUser.email)) {
         try {
-          const snap = await apiRequest<StoreSnapshot>('/api/admin/export-snapshot');
-          await backupSnapshotToFirestore(snap);
+          await backupSnapshotToFirestore(exportLocalSnapshot());
         } catch (err) {
           console.warn('Immediate admin cred cloud sync skipped:', err instanceof Error ? err.message : err);
         }
       }
-      return res.adminId;
+      return adminId;
     } finally {
       setAuthLoading(false);
     }
@@ -229,20 +192,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      const res = await apiRequest<{ token: string; subscriber: SubscriberRecord }>(
-        '/api/auth/customer-login',
-        {
-          method: 'POST',
-          body: JSON.stringify({ phone: phone.trim(), password }),
-        }
-      );
-      setAuthToken(res.token);
-      setSubscriber(res.subscriber);
+      const sub = await loginCustomerClient(phone, password);
+      setAuthToken(`local-customer:${sub.id}`);
+      setSubscriber(sub);
       setUser({
-        id: res.subscriber.id,
-        name: res.subscriber.name,
-        phone: res.subscriber.phone,
-        email: res.subscriber.email,
+        id: sub.id,
+        name: sub.name,
+        phone: sub.phone,
+        email: sub.email,
         role: 'customer',
       });
       setCustomerLoginOpen(false);
@@ -254,7 +211,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const trackWork = useCallback(
     (tool: WorkToolKey, actionLabel: string, count = 1) => {
       if (!user || user.role !== 'customer' || !subscriber) return;
-      void logCustomerWork({ tool, actionLabel, count });
+      addWorkLogClient({
+        uid: user.id,
+        subscriberId: subscriber.id,
+        userName: subscriber.name,
+        phone: subscriber.phone,
+        tool,
+        actionLabel,
+        count,
+      });
     },
     [user, subscriber]
   );
@@ -268,25 +233,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshSubscription = useCallback(async () => {
     if (!user) return;
-    try {
-      const res = await apiRequest<
-        { role: 'admin'; adminId: string } | { role: 'customer'; subscriber: SubscriberRecord }
-      >('/api/auth/me');
-      if (res.role === 'admin') {
-        setUser({ id: res.adminId, name: res.adminId, role: 'admin' });
-        setSubscriber(null);
-      } else {
-        setSubscriber(res.subscriber);
-        setUser({
-          id: res.subscriber.id,
-          name: res.subscriber.name,
-          phone: res.subscriber.phone,
-          email: res.subscriber.email,
-          role: 'customer',
-        });
-      }
-    } catch {
-      // session expired or invalid
+    if (user.role === 'admin') return;
+    const latest = getSubscriberByIdClient(user.id);
+    if (latest) {
+      setSubscriber(latest);
+      setUser({
+        id: latest.id,
+        name: latest.name,
+        phone: latest.phone,
+        email: latest.email,
+        role: 'customer',
+      });
+    } else {
       setAuthToken(null);
       setUser(null);
       setSubscriber(null);
