@@ -8,6 +8,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -495,19 +496,244 @@ export function getDashboardDataClient(): {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Cross-device encrypted customer login (Firestore customerLogins/{loginKey})
+// Zero plaintext PII or passwords; allow list: false prevents enumeration.
+// ---------------------------------------------------------------------------
+export function isCloudAdminConnected(): boolean {
+  return isSignedInCloudAdmin();
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(b64);
+  const out = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const matches = hex.match(/.{1,2}/g) ?? [];
+  const out = new Uint8Array(new ArrayBuffer(matches.length));
+  for (let i = 0; i < matches.length; i++) {
+    out[i] = parseInt(matches[i], 16);
+  }
+  return out;
+}
+
+async function computeCustomerLoginKey(phone: string): Promise<string> {
+  const normalized = normalizePhoneDigits(phone);
+  const enc = new TextEncoder().encode(`internetzone:phone:${normalized}`);
+  const digest = await crypto.subtle.digest('SHA-256', enc);
+  return bytesToHex(new Uint8Array(digest));
+}
+
+async function deriveAesKeyFromPassword(password: string, saltBytes: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes,
+      iterations: 100000,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function publishCustomerLoginRecord(
+  sub: SubscriberRecord,
+  password: string
+): Promise<boolean> {
+  if (!isSignedInCloudAdmin() || !auth.currentUser) return false;
+  try {
+    const loginKey = await computeCustomerLoginKey(sub.phone);
+    const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+    const ivBytes = crypto.getRandomValues(new Uint8Array(12));
+    const aesKey = await deriveAesKeyFromPassword(password, saltBytes);
+    const minimalProfile: SubscriberRecord = {
+      id: sub.id,
+      name: sub.name,
+      phone: normalizePhoneDigits(sub.phone),
+      email: sub.email || '',
+      centerName: sub.centerName || '',
+      status: sub.status,
+      planDays: sub.planDays,
+      amountPaid: sub.amountPaid,
+      startDate: sub.startDate,
+      expiryDate: sub.expiryDate,
+      paymentMethod: sub.paymentMethod,
+      paymentNote: sub.paymentNote || '',
+      createdBy: sub.createdBy || 'ADMIN',
+    };
+    const encoded = new TextEncoder().encode(JSON.stringify(minimalProfile));
+    const cipherBuf = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: ivBytes },
+      aesKey,
+      encoded
+    );
+    const payload = bytesToBase64(new Uint8Array(cipherBuf));
+    if (payload.length > 8000) {
+      throw new Error('Customer profile payload too large');
+    }
+    await setDoc(doc(db, 'customerLogins', loginKey), {
+      salt: bytesToHex(saltBytes),
+      iv: bytesToHex(ivBytes),
+      payload,
+      status: sub.status,
+      expiryDate: sub.expiryDate,
+      updatedBy: auth.currentUser.uid,
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (err) {
+    console.warn('Could not sync customer login to Firestore:', err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
+async function updateCustomerLoginMeta(
+  phone: string,
+  status: SubscriptionStatus,
+  expiryDate: string
+): Promise<void> {
+  if (!isSignedInCloudAdmin() || !auth.currentUser) return;
+  try {
+    const loginKey = await computeCustomerLoginKey(phone);
+    await updateDoc(doc(db, 'customerLogins', loginKey), {
+      status,
+      expiryDate,
+      updatedBy: auth.currentUser.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Doc may not exist yet for legacy users without a re-saved password
+  }
+}
+
+async function deleteCustomerLoginRecord(phone: string): Promise<void> {
+  if (!isSignedInCloudAdmin() || !auth.currentUser) return;
+  try {
+    const loginKey = await computeCustomerLoginKey(phone);
+    await deleteDoc(doc(db, 'customerLogins', loginKey));
+  } catch {
+    // Ignore if doc does not exist
+  }
+}
+
+export async function refreshCustomerFromCloud(
+  fallback: SubscriberRecord
+): Promise<SubscriberRecord | null> {
+  try {
+    const loginKey = await computeCustomerLoginKey(fallback.phone);
+    const snap = await getDoc(doc(db, 'customerLogins', loginKey));
+    if (snap.exists()) {
+      const d = snap.data();
+      const nextStatus =
+        d.status === 'active' ||
+        d.status === 'pending' ||
+        d.status === 'expired' ||
+        d.status === 'suspended'
+          ? (d.status as SubscriptionStatus)
+          : fallback.status;
+      const nextExpiry = typeof d.expiryDate === 'string' ? d.expiryDate : fallback.expiryDate;
+      return { ...fallback, status: nextStatus, expiryDate: nextExpiry };
+    }
+    return getSubscriberByIdClient(fallback.id) ?? fallback;
+  } catch {
+    return getSubscriberByIdClient(fallback.id) ?? fallback;
+  }
+}
+
 export async function loginCustomerClient(
   phone: string,
   password: string
 ): Promise<SubscriberRecord> {
   const normalized = normalizePhoneDigits(phone);
+  if (normalized.length < 10) {
+    throw new Error('আপনার ১০ সংখ্যার মোবাইল নম্বর দিন।');
+  }
+
+  // 1. Cross-device login via Firestore customerLogins/{sha256(phone)}
+  let cloudDocChecked = false;
+  try {
+    const loginKey = await computeCustomerLoginKey(normalized);
+    const snap = await getDoc(doc(db, 'customerLogins', loginKey));
+    cloudDocChecked = true;
+    if (snap.exists()) {
+      const d = snap.data();
+      if (
+        typeof d.salt === 'string' &&
+        typeof d.iv === 'string' &&
+        typeof d.payload === 'string'
+      ) {
+        try {
+          const aesKey = await deriveAesKeyFromPassword(password, hexToBytes(d.salt));
+          const plainBuf = await crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv: hexToBytes(d.iv) },
+            aesKey,
+            base64ToBytes(d.payload)
+          );
+          const decoded = JSON.parse(new TextDecoder().decode(plainBuf)) as SubscriberRecord;
+          const liveStatus =
+            d.status === 'active' ||
+            d.status === 'pending' ||
+            d.status === 'expired' ||
+            d.status === 'suspended'
+              ? (d.status as SubscriptionStatus)
+              : decoded.status;
+          const liveExpiry =
+            typeof d.expiryDate === 'string' ? d.expiryDate : decoded.expiryDate;
+          return {
+            ...decoded,
+            status: liveStatus,
+            expiryDate: liveExpiry,
+          };
+        } catch {
+          throw new Error('মোবাইল নম্বর বা পাসওয়ার্ড সঠিক নয়।');
+        }
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message === 'মোবাইল নম্বর বা পাসওয়ার্ড সঠিক নয়।') {
+      throw err;
+    }
+    // Network error or offline — try local fallback below
+  }
+
+  // 2. Fallback for same-device / offline local store
   const store = readStore();
   const sub = store.subscribers.find((s) => normalizePhoneDigits(s.phone) === normalized);
   if (!sub || !sub.passwordSalt || !sub.passwordHash) {
+    if (cloudDocChecked) {
+      throw new Error(
+        'এই মোবাইল নম্বরটি ক্লাউডে পাওয়া যায়নি। অ্যাডমিনকে বলুন Google ক্লাউড সিঙ্ক চালু করে আপনার আইডি/পাসওয়ার্ড সেভ করতে।'
+      );
+    }
     throw new Error('এই মোবাইল নম্বর বা পাসওয়ার্ড সঠিক নয়।');
   }
   const ok = await verifyPasswordClient(password, sub.passwordSalt, sub.passwordHash);
   if (!ok) {
-    throw new Error('এই মোবাইল নম্বর বা পাসওয়ার্ড সঠিক নয়।');
+    throw new Error('মোবাইল নম্বর বা পাসওয়ার্ড সঠিক নয়।');
   }
   return stripPasswordFields(sub);
 }
@@ -531,7 +757,7 @@ export async function createCustomerClient(input: {
   paymentMethod: PaymentMethod;
   paymentNote: string;
   recordedBy: string;
-}): Promise<SubscriberRecord> {
+}): Promise<{ subscriber: SubscriberRecord; cloudSynced: boolean }> {
   const store = readStore();
   const normalizedPhone = normalizePhoneDigits(input.phone);
   if (store.subscribers.some((s) => normalizePhoneDigits(s.phone) === normalizedPhone)) {
@@ -576,7 +802,9 @@ export async function createCustomerClient(input: {
     });
   }
   writeStore(store);
-  return stripPasswordFields(sub);
+  const cleanSub = stripPasswordFields(sub);
+  const cloudSynced = await publishCustomerLoginRecord(cleanSub, input.password);
+  return { subscriber: cleanSub, cloudSynced };
 }
 
 export async function updateCustomerClient(
@@ -595,11 +823,12 @@ export async function updateCustomerClient(
     paymentNote: string;
     newPassword: string;
   }>
-): Promise<SubscriberRecord> {
+): Promise<{ subscriber: SubscriberRecord; cloudSynced: boolean }> {
   const store = readStore();
   const idx = store.subscribers.findIndex((s) => s.id === id);
   if (idx === -1) throw new Error('ইউজার পাওয়া যায়নি।');
   const existing = store.subscribers[idx];
+  const oldPhone = normalizePhoneDigits(existing.phone);
   let passwordSalt = existing.passwordSalt;
   let passwordHash = existing.passwordHash;
   if (patch.newPassword) {
@@ -626,7 +855,20 @@ export async function updateCustomerClient(
   };
   store.subscribers[idx] = updated;
   writeStore(store);
-  return stripPasswordFields(updated);
+
+  const cleanSub = stripPasswordFields(updated);
+  const newPhone = normalizePhoneDigits(cleanSub.phone);
+  let cloudSynced = false;
+  if (patch.newPassword) {
+    if (oldPhone !== newPhone) {
+      await deleteCustomerLoginRecord(oldPhone);
+    }
+    cloudSynced = await publishCustomerLoginRecord(cleanSub, patch.newPassword);
+  } else if (patch.status !== undefined || patch.expiryDate !== undefined) {
+    await updateCustomerLoginMeta(newPhone, cleanSub.status, cleanSub.expiryDate);
+    cloudSynced = isSignedInCloudAdmin();
+  }
+  return { subscriber: cleanSub, cloudSynced };
 }
 
 export function renewCustomerClient(id: string, recordedBy: string, days = 30, amount = 30): void {
@@ -660,12 +902,17 @@ export function renewCustomerClient(id: string, recordedBy: string, days = 30, a
     createdAt: nowIso,
   });
   writeStore(store);
+  void updateCustomerLoginMeta(sub.phone, 'active', newExpiry);
 }
 
 export function deleteCustomerClient(id: string): void {
   const store = readStore();
+  const existing = store.subscribers.find((s) => s.id === id);
   store.subscribers = store.subscribers.filter((s) => s.id !== id);
   writeStore(store);
+  if (existing) {
+    void deleteCustomerLoginRecord(existing.phone);
+  }
 }
 
 export function createSubscriptionRequestClient(input: {

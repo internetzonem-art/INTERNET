@@ -19,6 +19,7 @@ import {
   getSubscriberByIdClient,
   importLocalSnapshot,
   loginCustomerClient,
+  refreshCustomerFromCloud,
   verifyLocalAdminLogin,
 } from '../lib/clientStore';
 import { SubscriberRecord, WorkToolKey, effectiveSubscriberStatus } from '../lib/types';
@@ -216,7 +217,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshSubscription = useCallback(async () => {
     if (!user) return;
     if (user.role === 'admin') return;
-    const latest = getSubscriberByIdClient(user.id);
+    const base = subscriber ?? getSubscriberByIdClient(user.id);
+    const latest = base ? await refreshCustomerFromCloud(base) : null;
     if (latest) {
       setSubscriber(latest);
       setUser({
@@ -231,7 +233,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setSubscriber(null);
     }
-  }, [user]);
+  }, [user, subscriber]);
 
   const isAdmin = user?.role === 'admin';
   const hasActiveAccess =

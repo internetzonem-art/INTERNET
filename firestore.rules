@@ -380,6 +380,45 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(adId);
     }
 
+    function isValidLoginKey(key) {
+      return key is string && key.size() == 64 && key.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidCustomerLogin(data) {
+      return data.keys().hasAll([
+          'salt', 'iv', 'payload', 'status', 'expiryDate', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'salt', 'iv', 'payload', 'status', 'expiryDate', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.salt is string && data.salt.size() == 32 && data.salt.matches('^[a-f0-9]{32}$') &&
+        data.iv is string && data.iv.size() == 24 && data.iv.matches('^[a-f0-9]{24}$') &&
+        data.payload is string && data.payload.size() >= 16 && data.payload.size() <= 8000 &&
+        data.status in ['active', 'pending', 'expired', 'suspended'] &&
+        isValidIsoDate(data.expiryDate) &&
+        data.updatedBy == request.auth.uid &&
+        data.updatedAt == request.time;
+    }
+
+    // Encrypted cross-device customer login records (zero plaintext PII/passwords, no listing)
+    match /customerLogins/{loginKey} {
+      allow get: if isValidLoginKey(loginKey);
+      allow list: if false;
+      allow create: if isAdmin() &&
+        isValidLoginKey(loginKey) &&
+        isValidCustomerLogin(incoming());
+      allow update: if isAdmin() &&
+        isValidLoginKey(loginKey) && (
+          isValidCustomerLogin(incoming()) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'expiryDate', 'updatedBy', 'updatedAt']) &&
+            incoming().status in ['active', 'pending', 'expired', 'suspended'] &&
+            isValidIsoDate(incoming().expiryDate) &&
+            incoming().updatedBy == request.auth.uid &&
+            incoming().updatedAt == request.time)
+        );
+      allow delete: if isAdmin() && isValidLoginKey(loginKey);
+    }
+
     // Append-only customer work count logs — zero files/photos stored
     match /workLogs/{logId} {
       allow get: if isSignedIn() && isValidId(logId) && (

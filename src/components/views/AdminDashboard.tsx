@@ -50,6 +50,7 @@ import {
   exportLocalSnapshot,
   getDashboardDataClient,
   importLocalSnapshot,
+  isCloudAdminConnected,
   rejectRequestClient,
   renewCustomerClient,
   saveBannerClient,
@@ -451,6 +452,21 @@ export function AdminDashboard() {
         </div>
       ) : tab === 'users' ? (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          {!isCloudAdminConnected() && (
+            <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+              <span>
+                <strong>নোট:</strong> গ্রাহকরা যাতে যেকোনো মোবাইল/কম্পিউটার থেকে লগইন করতে পারেন, তার জন্য একবার Google ক্লাউড সিঙ্ক চালু করুন এবং পুরনো ইউজারের Edit → পাসওয়ার্ড সেভ করুন।
+              </span>
+              <button
+                type="button"
+                onClick={() => setTab('settings')}
+                className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-lg whitespace-nowrap"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                Google সিঙ্ক চালু করুন
+              </button>
+            </div>
+          )}
           <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
             <div className="relative w-full md:w-72">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1373,6 +1389,12 @@ function SubscriberFormModal({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {!isCloudAdminConnected() && (
+          <div className="bg-amber-50 border border-amber-300 text-amber-950 text-xs rounded-xl px-3.5 py-2.5 leading-relaxed">
+            <strong>গুরুত্বপূর্ণ:</strong> আপনি এখন Google ক্লাউড সিঙ্কে কানেক্টেড নন। গ্রাহকরা যাতে অন্য মোবাইল/কম্পিউটার থেকে লগইন করতে পারেন, তার জন্য <strong>পাসওয়ার্ড ও সেটিংস</strong> ট্যাব থেকে একবার Google কানেক্ট করে ইউজারের পাসওয়ার্ড সেভ করুন।
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
