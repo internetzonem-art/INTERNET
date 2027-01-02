@@ -10,6 +10,7 @@ import {
   loadImageFromDataUrl,
   loadImageFromFile,
   renderPdfPagesToImages,
+  UNIVERSAL_IMAGE_ACCEPT,
 } from '../../lib/clientTools';
 import { useAuth } from '../../contexts/AuthContext';
 import { SubscriptionNotice } from '../SubscriptionGate';
@@ -299,7 +300,7 @@ function PvcCropTool({
               <span className="text-xs font-medium text-slate-800">{frontImg ? 'Front/PDF বদলান' : 'Front / PDF দিন'}</span>
               <input
                 type="file"
-                accept="image/*,application/pdf"
+                accept={UNIVERSAL_IMAGE_ACCEPT}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) void loadFileIntoSlot(f, 'front');
@@ -312,7 +313,7 @@ function PvcCropTool({
               <span className="text-xs font-medium text-slate-800">{backImg ? 'Back বদলান' : 'Back ছবি দিন'}</span>
               <input
                 type="file"
-                accept="image/*,application/pdf"
+                accept={UNIVERSAL_IMAGE_ACCEPT}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) void loadFileIntoSlot(f, 'back');
@@ -485,7 +486,7 @@ function BulkCardCropTool({
           <span className="text-xs text-slate-500 mt-1">সবগুলো কার্ড 300 DPI PVC সাইজে (85.6×54mm) ক্রপ করে ZIP ডাউনলোড হবে</span>
           <input
             type="file"
-            accept="image/*"
+            accept={UNIVERSAL_IMAGE_ACCEPT}
             multiple
             onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
             className="hidden"
@@ -584,7 +585,7 @@ function DocScannerTool({
             </span>
             <input
               type="file"
-              accept="image/*"
+              accept={UNIVERSAL_IMAGE_ACCEPT}
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 e.target.value = '';

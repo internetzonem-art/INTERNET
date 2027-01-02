@@ -19,7 +19,7 @@ import {
   parseFarmerRegistrationPdf,
   renderFarmerCardSide,
 } from '../../lib/farmerCardEngine';
-import { downloadBlob, downloadDataUrl, loadImageFromFile } from '../../lib/clientTools';
+import { downloadBlob, downloadDataUrl, loadImageFromFile, UNIVERSAL_IMAGE_ACCEPT } from '../../lib/clientTools';
 import { enhancePhotoClientSide } from '../../lib/aiPhotoEnhance';
 import { useAuth } from '../../contexts/AuthContext';
 import { SubscriptionNotice } from '../SubscriptionGate';
@@ -247,7 +247,7 @@ export function FarmerPvcMaker({ onOpenSubscription }: FarmerPvcMakerProps) {
                 ফটো দিন
                 <input
                   type="file"
-                  accept="image/*"
+                  accept={UNIVERSAL_IMAGE_ACCEPT}
                   disabled={isLocked}
                   onChange={handlePhotoUpload}
                   className="hidden"

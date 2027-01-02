@@ -128,7 +128,7 @@ export function CustomerLoginModal() {
 
           <div className="bg-green-50 border border-green-200 rounded-xl p-3 space-y-2 text-center">
             <div className="text-xs font-medium text-green-950">
-              আইডি ও পাসওয়ার্ড নিতে যোগাযোগ করুন ({PLAN_DAYS} দিনে ₹{PLAN_PRICE})
+              আইডি ও পাসওয়ার্ড নিতে যোগাযোগ করুন · ₹30 (১ মাস) · ₹150 (৬ মাস) · ₹250 (১ বছর)
             </div>
             <div className="flex items-center justify-center gap-2">
               <a

@@ -4,13 +4,17 @@ import {
   BookOpen,
   CreditCard,
   Crop,
+  FileDown,
   FileText,
   Globe,
+  Heart,
   Image as ImageIcon,
+  Images,
   LayoutTemplate,
   MessageCircle,
   Minimize2,
   Phone,
+  ScanLine,
   ShieldCheck,
   Sparkles,
   Sprout,
@@ -46,6 +50,13 @@ export function OverviewView({ onNavigate }: OverviewViewProps) {
       icon: ImageIcon,
     },
     {
+      id: 'image-tools',
+      title: 'ইমেজ টুলস / Image Tools (৩০টি)',
+      subtitle: 'KB কমপ্রেস (5KB–2MB), ক্রপ, রোটেট, ব্লার, পিক্সেলেট, PAN/SSC/UPSC, রিয়েল DPI, cm/mm/in রিসাইজ, ফ্যাভিকন ও JPG/PNG/WebP/PDF।',
+      tag: 'নতুন · ৩০টি টুল',
+      icon: Images,
+    },
+    {
       id: 'multi-passport',
       title: 'মাল্টি পাসপোর্ট (সর্বোচ্চ ৬ জন)',
       subtitle: 'একই পেজে সর্বোচ্চ ৬ জন আলাদা ব্যক্তির ছবি — ক্রপ, AI এনহ্যান্স, ব্যাকগ্রাউন্ড রিমুভ, নাম/তারিখ ও 300–1200 DPI প্রিন্ট।',
@@ -60,6 +71,13 @@ export function OverviewView({ onNavigate }: OverviewViewProps) {
       icon: CreditCard,
     },
     {
+      id: 'a4-scanner',
+      title: 'A4 ডকুমেন্ট স্ক্যানার (মাল্টি-পেজ)',
+      subtitle: 'একসাথে একাধিক ডকুমেন্ট ছবি বা PDF স্ক্যান, 4-কোণ সোজা, Xerox মোড ও একটি A4 PDF / ZIP ডাউনলোড।',
+      tag: 'নতুন · একসাথে একাধিক পেজ',
+      icon: ScanLine,
+    },
+    {
       id: 'color-aadhaar',
       title: 'কালার আধার প্রিন্ট (Tricolor)',
       subtitle: 'আধার PDF → ফ্রন্ট ও ব্যাক অটো-ক্রপ, সাদা (আসল) ও ত্রিবর্ণ থিমে 300/600/1200 DPI, A4 ও 4×6 ফোল্ড শিট।',
@@ -72,6 +90,13 @@ export function OverviewView({ onNavigate }: OverviewViewProps) {
       subtitle: 'Farmer Registration Form PDF থেকে অটো তথ্য ও ছবি নিয়ে ৮টি ডিজাইনে 600 DPI CR80 কার্ড তৈরি।',
       tag: 'পেইড প্রো · ৮ ডিজাইন',
       icon: Sprout,
+    },
+    {
+      id: 'farmer-new-design',
+      title: 'Farmer ID New Design',
+      subtitle: 'একবার PDF আপলোড করলেই ১২টি নতুন প্রিমিয়াম ডিজাইন (Royal, Alpona, Aurora, Sunrise, Black Gold ও আরও) 600 DPI-তে তৈরি ও ZIP ডাউনলোড।',
+      tag: 'নতুন · ১২ ডিজাইন',
+      icon: Sparkles,
     },
     {
       id: 'pdf-tools',
@@ -102,11 +127,25 @@ export function OverviewView({ onNavigate }: OverviewViewProps) {
       icon: LayoutTemplate,
     },
     {
+      id: 'marriage-card',
+      title: 'বিয়ের কার্ড মেকার · Marriage Card Maker',
+      subtitle: '৫০টি মৌলিক ডিজাইন (২০ হিন্দু · ২০ মুসলিম · ১০ অন্যান্য) — বাংলা ও English, কাপল ছবি সহ A4 / 5×7 PDF, PNG ও JPG।',
+      tag: 'নতুন · ৫০টি ডিজাইন',
+      icon: Heart,
+    },
+    {
       id: 'govt-portals',
       title: 'সরকারি ওয়েবসাইট ডিরেক্টরি',
       subtitle: 'WB e-District, আধার, প্যান, ভোটার, রেশন, লক্ষ্মীর ভাণ্ডার, বাংলার ভূমি ও চাকরির পোর্টাল।',
       tag: '৪০+ অফিসিয়াল লিংক',
       icon: Globe,
+    },
+    {
+      id: 'scheme-forms',
+      title: 'সরকারি প্রকল্পের ফর্ম',
+      subtitle: 'অন্নপূর্ণা ও বিভিন্ন সরকারি প্রকল্পের আবেদনপত্র — সরাসরি PDF/ফর্ম ডাউনলোড করুন।',
+      tag: 'লগইন আবশ্যক · ডাউনলোড',
+      icon: FileDown,
     },
     {
       id: 'forms-guides',
@@ -145,16 +184,16 @@ export function OverviewView({ onNavigate }: OverviewViewProps) {
             <p className="text-sm text-slate-600 max-w-xl leading-relaxed">
               ফটো, সিগনেচার, PVC কার্ড ক্রপ, PDF কনভার্সন, রেজুমে, বংশতালিকা, ফর্ম ও সরকারি পোর্টাল — সব কাজ সরাসরি আপনার ব্রাউজারেই হয়। কোনো PDF বা ছবি সার্ভারে সেভ হয় না।
             </p>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 pt-1">
-              <span className="inline-flex items-center gap-1.5 font-mono tabular-nums font-semibold text-slate-900">
+            <div className="flex flex-wrap items-center gap-2.5 pt-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-mono tabular-nums text-xs font-bold text-slate-900 shadow-xs">
                 <Phone className="w-3.5 h-3.5 text-green-700" />
                 {CONTACT_PHONE}
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">₹{PLAN_PRICE} / {PLAN_DAYS} দিন</span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1 text-green-800">
-                <ShieldCheck className="w-3.5 h-3.5" />
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-300 border border-amber-500/50 text-green-950 font-mono tabular-nums text-xs sm:text-sm font-extrabold shadow-sm ring-2 ring-amber-200/80">
+                ₹30/মাস · ₹150/৬মাস · ₹250/বছর
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-green-700 border border-green-800 text-white text-xs sm:text-sm font-extrabold shadow-sm ring-2 ring-green-200">
+                <ShieldCheck className="w-4 h-4 text-yellow-300 shrink-0" />
                 জিরো সার্ভার আপলোড
               </span>
             </div>
@@ -176,7 +215,7 @@ export function OverviewView({ onNavigate }: OverviewViewProps) {
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium bg-slate-100 text-slate-900 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap"
           >
             {isAdmin ? <Users className="w-4 h-4" /> : <CreditCard className="w-4 h-4" />}
-            {isAdmin ? 'অ্যাডমিন ড্যাশবোর্ড' : `প্ল্যান ও পেমেন্ট (₹${PLAN_PRICE})`}
+            {isAdmin ? 'অ্যাডমিন ড্যাশবোর্ড' : 'প্ল্যান ও পেমেন্ট (₹30 থেকে)'}
           </button>
         </div>
       </div>

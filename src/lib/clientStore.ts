@@ -15,6 +15,7 @@ import {
   ADMIN_EMAIL,
   auth,
   db,
+  getPlanByPrice,
   normalizePhoneDigits,
 } from './firebase';
 import {
@@ -974,7 +975,7 @@ export function deleteCustomerClient(id: string): void {
   }
 }
 
-export function createSubscriptionRequestClient(input: {
+export async function createSubscriptionRequestClient(input: {
   uid: string;
   name: string;
   phone: string;
@@ -983,26 +984,128 @@ export function createSubscriptionRequestClient(input: {
   paymentMethod: PaymentMethod;
   transactionRef: string;
   amount?: number;
-}): SubscriptionRequestRecord {
+}): Promise<{ request: SubscriptionRequestRecord; cloudSaved: boolean; cloudError?: string }> {
   const store = readStore();
   const nowIso = new Date().toISOString();
+  const id = makeSafeDocId('req');
+  const safeName = input.name.trim().slice(0, 100);
+  const safePhone = input.phone.trim().slice(0, 20);
+  const safeEmail = input.email.trim().toLowerCase().slice(0, 120);
+  const safeCenter = input.centerName.trim().slice(0, 120);
+  const safeRef = input.transactionRef.trim().slice(0, 120);
+  const safeAmount = Math.max(1, Math.min(10000, Math.round(Number(input.amount ?? 30) || 30)));
+
   const req: SubscriptionRequestRecord = {
-    id: makeSafeDocId('req'),
+    id,
     uid: input.uid || `guest_${Date.now()}`,
-    name: input.name.trim().slice(0, 100),
-    phone: input.phone.trim().slice(0, 20),
-    email: input.email.trim().toLowerCase().slice(0, 120),
-    centerName: input.centerName.trim().slice(0, 120),
+    name: safeName,
+    phone: safePhone,
+    email: safeEmail,
+    centerName: safeCenter,
     paymentMethod: input.paymentMethod,
-    transactionRef: input.transactionRef.trim().slice(0, 120),
-    amount: input.amount ?? 30,
+    transactionRef: safeRef,
+    amount: safeAmount,
     status: 'pending',
     createdAt: nowIso,
     updatedAt: nowIso,
   };
+
+  let cloudSaved = false;
+  let cloudError: string | undefined;
+  try {
+    await setDoc(doc(db, 'publicRequests', id), {
+      id,
+      name: safeName,
+      phone: safePhone,
+      email: safeEmail,
+      centerName: safeCenter,
+      paymentMethod: input.paymentMethod,
+      transactionRef: safeRef,
+      amount: safeAmount,
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    cloudSaved = true;
+  } catch (err) {
+    cloudError = err instanceof Error ? err.message : String(err);
+    console.warn('Could not save registration request to Firestore:', cloudError);
+  }
+
   store.requests.unshift(req);
   writeStore(store);
-  return req;
+  return { request: req, cloudSaved, cloudError };
+}
+
+export async function fetchCloudRequestsForAdmin(): Promise<SubscriptionRequestRecord[]> {
+  const adminUser = await waitForVerifiedCloudAdmin();
+  if (!adminUser) {
+    return readStore().requests;
+  }
+  try {
+    const snap = await getDocs(query(collection(db, 'publicRequests'), limit(200)));
+    const cloudReqs: SubscriptionRequestRecord[] = snap.docs.map((d) => {
+      const data = d.data();
+      const createdAtVal =
+        data.createdAt && typeof data.createdAt === 'object' && 'toDate' in data.createdAt
+          ? (data.createdAt as { toDate: () => Date }).toDate().toISOString()
+          : typeof data.createdAt === 'string'
+          ? data.createdAt
+          : new Date().toISOString();
+      const updatedAtVal =
+        data.updatedAt && typeof data.updatedAt === 'object' && 'toDate' in data.updatedAt
+          ? (data.updatedAt as { toDate: () => Date }).toDate().toISOString()
+          : typeof data.updatedAt === 'string'
+          ? data.updatedAt
+          : createdAtVal;
+      return {
+        id: typeof data.id === 'string' ? data.id : d.id,
+        uid: typeof data.uid === 'string' ? data.uid : 'guest',
+        name: typeof data.name === 'string' ? data.name : '',
+        phone: typeof data.phone === 'string' ? data.phone : '',
+        email: typeof data.email === 'string' ? data.email : '',
+        centerName: typeof data.centerName === 'string' ? data.centerName : '',
+        paymentMethod: (data.paymentMethod as PaymentMethod) || 'PhonePe',
+        transactionRef: typeof data.transactionRef === 'string' ? data.transactionRef : '',
+        amount: typeof data.amount === 'number' ? data.amount : 30,
+        status:
+          data.status === 'approved' || data.status === 'rejected' || data.status === 'pending'
+            ? data.status
+            : 'pending',
+        createdAt: createdAtVal,
+        updatedAt: updatedAtVal,
+      };
+    });
+
+    const store = readStore();
+    const merged = mergeById(store.requests, cloudReqs).sort((a, b) => {
+      const aTime = typeof a.createdAt === 'string' ? a.createdAt : '';
+      const bTime = typeof b.createdAt === 'string' ? b.createdAt : '';
+      return bTime > aTime ? 1 : -1;
+    });
+    store.requests = merged;
+    writeStore(store);
+    return merged;
+  } catch (err) {
+    console.warn('Could not fetch cloud requests:', err instanceof Error ? err.message : err);
+    return readStore().requests;
+  }
+}
+
+async function updateCloudRequestStatus(
+  reqId: string,
+  status: 'approved' | 'rejected'
+): Promise<void> {
+  const adminUser = await waitForVerifiedCloudAdmin();
+  if (!adminUser) return;
+  try {
+    await updateDoc(doc(db, 'publicRequests', reqId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Request may exist only locally
+  }
 }
 
 export function getMyRequestsClient(phone?: string): SubscriptionRequestRecord[] {
@@ -1021,12 +1124,14 @@ export function approveRequestClient(reqId: string, recordedBy: string): void {
   const today = todayIso();
   store.requests[rIdx] = { ...req, status: 'approved', updatedAt: nowIso };
 
+  const matchedPlan = getPlanByPrice(req.amount);
   const normalizedPhone = normalizePhoneDigits(req.phone);
   const existingSub = store.subscribers.find((s) => normalizePhoneDigits(s.phone) === normalizedPhone);
   if (existingSub) {
     const base = existingSub.expiryDate > today ? existingSub.expiryDate : today;
     existingSub.status = 'active';
-    existingSub.expiryDate = addDaysIso(base, 30);
+    existingSub.expiryDate = addDaysIso(base, matchedPlan.days);
+    existingSub.planDays = (Number(existingSub.planDays) || 0) + matchedPlan.days;
     existingSub.amountPaid = (Number(existingSub.amountPaid) || 0) + req.amount;
     existingSub.updatedAt = nowIso;
     store.payments.unshift({
@@ -1035,13 +1140,14 @@ export function approveRequestClient(reqId: string, recordedBy: string): void {
       subscriberName: existingSub.name,
       phone: existingSub.phone,
       amount: req.amount,
-      daysAdded: 30,
+      daysAdded: matchedPlan.days,
       paymentMethod: req.paymentMethod,
-      note: req.transactionRef ? `Req approved · ${req.transactionRef}` : 'Request approved',
+      note: req.transactionRef ? `Req approved (${matchedPlan.durationBn}) · ${req.transactionRef}` : `Request approved (${matchedPlan.durationBn})`,
       paidOn: today,
       recordedBy,
       createdAt: nowIso,
     });
+    void updateCustomerLoginMeta(existingSub.phone, 'active', existingSub.expiryDate);
   } else {
     const newId = makeSafeDocId('sub');
     store.subscribers.unshift({
@@ -1051,10 +1157,10 @@ export function approveRequestClient(reqId: string, recordedBy: string): void {
       email: req.email,
       centerName: req.centerName,
       status: 'active',
-      planDays: 30,
+      planDays: matchedPlan.days,
       amountPaid: req.amount,
       startDate: today,
-      expiryDate: addDaysIso(today, 30),
+      expiryDate: addDaysIso(today, matchedPlan.days),
       paymentMethod: req.paymentMethod,
       paymentNote: req.transactionRef,
       createdBy: recordedBy,
@@ -1067,15 +1173,16 @@ export function approveRequestClient(reqId: string, recordedBy: string): void {
       subscriberName: req.name,
       phone: normalizedPhone,
       amount: req.amount,
-      daysAdded: 30,
+      daysAdded: matchedPlan.days,
       paymentMethod: req.paymentMethod,
-      note: req.transactionRef ? `Req approved · ${req.transactionRef}` : 'Request approved',
+      note: req.transactionRef ? `Req approved (${matchedPlan.durationBn}) · ${req.transactionRef}` : `Request approved (${matchedPlan.durationBn})`,
       paidOn: today,
       recordedBy,
       createdAt: nowIso,
     });
   }
   writeStore(store);
+  void updateCloudRequestStatus(reqId, 'approved');
 }
 
 export function rejectRequestClient(reqId: string): void {
@@ -1088,6 +1195,7 @@ export function rejectRequestClient(reqId: string): void {
     updatedAt: new Date().toISOString(),
   };
   writeStore(store);
+  void updateCloudRequestStatus(reqId, 'rejected');
 }
 
 export function addWorkLogClient(params: {

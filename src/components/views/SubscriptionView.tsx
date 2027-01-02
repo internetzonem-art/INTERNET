@@ -1,6 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Download, MessageCircle, Phone, QrCode, Send, ShieldCheck } from 'lucide-react';
-import { CONTACT_PHONE, PLAN_DAYS, PLAN_PRICE } from '../../lib/firebase';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  Mail,
+  MessageCircle,
+  Phone,
+  QrCode,
+  Send,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import { ADMIN_EMAIL, CONTACT_PHONE, getPlanByPrice, SUBSCRIPTION_PLANS, SubscriptionPlanOption } from '../../lib/firebase';
 import {
   createSubscriptionRequestClient,
   getMyRequestsClient,
@@ -17,9 +30,27 @@ import {
 
 const PAYMENT_QR_PATH = '/assets/aistudio/WhatsApp_Image_2026-12-27_at_1.30.13_PM_0329787f.jpeg';
 
+function buildAdminAlertMessage(r: SubscriptionRequestRecord): string {
+  const plan = getPlanByPrice(r.amount);
+  const lines = [
+    'নমস্কার, Internetzone-এ নতুন রেজিস্ট্রেশন / অ্যাক্টিভেশন রিকোয়েস্ট:',
+    `রিকোয়েস্ট আইডি: ${r.id}`,
+    `নাম: ${r.name}`,
+    `মোবাইল: ${r.phone}`,
+  ];
+  if (r.centerName) lines.push(`সেন্টার/দোকান: ${r.centerName}`);
+  if (r.email) lines.push(`ইমেইল: ${r.email}`);
+  lines.push(`প্ল্যান: ₹${r.amount} / ${plan.durationBn}`);
+  lines.push(`পেমেন্ট মাধ্যম: ${r.paymentMethod}`);
+  lines.push(`UTR / রেফারেন্স: ${r.transactionRef || 'দেওয়া হয়নি'}`);
+  lines.push('দয়া করে পেমেন্ট যাচাই করে আমার আইডি ও পাসওয়ার্ড চালু করে দিন।');
+  return lines.join('\n');
+}
+
 export function SubscriptionView() {
   const { user, isAdmin, subscriber, setCustomerLoginOpen, refreshSubscription } = useAuth();
   const [copied, setCopied] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlanOption>(SUBSCRIPTION_PLANS[0]);
 
   // Manual request form state (text metadata only — zero file uploads!)
   const [name, setName] = useState('');
@@ -29,6 +60,11 @@ export function SubscriptionView() {
   const [transactionRef, setTransactionRef] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [lastSubmitted, setLastSubmitted] = useState<{
+    request: SubscriptionRequestRecord;
+    cloudSaved: boolean;
+    cloudError?: string;
+  } | null>(null);
   const [myRequests, setMyRequests] = useState<SubscriptionRequestRecord[]>([]);
 
   useEffect(() => {
@@ -63,7 +99,7 @@ export function SubscriptionView() {
     }
     setSubmitting(true);
     try {
-      const created = createSubscriptionRequestClient({
+      const { request: created, cloudSaved, cloudError } = await createSubscriptionRequestClient({
         uid: user?.id ?? `guest_${Date.now()}`,
         name: name.trim().slice(0, 100),
         phone: phone.trim().slice(0, 20),
@@ -71,14 +107,22 @@ export function SubscriptionView() {
         centerName: centerName.trim().slice(0, 120),
         paymentMethod,
         transactionRef: transactionRef.trim().slice(0, 120),
-        amount: PLAN_PRICE,
+        amount: selectedPlan.price,
       });
       setMyRequests((prev) => [created, ...prev]);
+      setLastSubmitted({ request: created, cloudSaved, cloudError });
       setTransactionRef('');
-      setFeedback({
-        type: 'ok',
-        text: 'আপনার রিকোয়েস্ট জমা হয়েছে! অ্যাডমিন পেমেন্ট যাচাই করে আপনার মোবাইল নম্বর ও পাসওয়ার্ড চালু করে দেবেন।',
-      });
+      setFeedback(
+        cloudSaved
+          ? {
+              type: 'ok',
+              text: 'আপনার রিকোয়েস্ট সফলভাবে অ্যাডমিন প্যানেলে জমা হয়েছে! দ্রুত অ্যাক্টিভেশনের জন্য নিচের বাটনে WhatsApp বা Email-এ অ্যাডমিনকে জানিয়ে দিন।',
+            }
+          : {
+              type: 'err',
+              text: 'রিকোয়েস্ট এই ফোনে সেভ হয়েছে, তবে ক্লাউডে পাঠানো যায়নি। দয়া করে নিচের WhatsApp বা Email বাটনে ক্লিক করে সরাসরি অ্যাডমিনকে পাঠান।',
+            }
+      );
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -90,7 +134,7 @@ export function SubscriptionView() {
   };
 
   const waMessage = `https://wa.me/91${CONTACT_PHONE}?text=${encodeURIComponent(
-    `নমস্কার, আমি Internetzone-এর ₹${PLAN_PRICE} / ${PLAN_DAYS} দিনের সাবস্ক্রিপশন নিতে চাই।${
+    `নমস্কার, আমি Internetzone-এর ₹${selectedPlan.price} (${selectedPlan.durationBn}) সাবস্ক্রিপশন নিতে চাই।${
       phone || user?.phone ? `\nPhone: ${phone || user?.phone}` : ''
     }`
   )}`;
@@ -103,8 +147,54 @@ export function SubscriptionView() {
       <div>
         <h1 className="text-2xl font-bold text-slate-900 tracking-tight">সাবস্ক্রিপশন ও ম্যানুয়াল পেমেন্ট</h1>
         <p className="text-sm text-slate-600 mt-1">
-          কোনো পেমেন্ট গেটওয়ে নেই · সরাসরি <strong>{CONTACT_PHONE}</strong> নম্বরে ম্যানুয়াল পেমেন্ট করে ৩০ দিনের অ্যাক্সেস নিন
+          কোনো পেমেন্ট গেটওয়ে নেই · পছন্দমতো প্ল্যান বেছে নিয়ে সরাসরি <strong>{CONTACT_PHONE}</strong> নম্বরে ম্যানুয়াল পেমেন্ট করুন
         </p>
+      </div>
+
+      {/* 3 Selectable Subscription Plans */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {SUBSCRIPTION_PLANS.map((plan) => {
+          const active = selectedPlan.id === plan.id;
+          return (
+            <button
+              key={plan.id}
+              type="button"
+              onClick={() => setSelectedPlan(plan)}
+              className={`relative text-left rounded-2xl p-5 border-2 transition-all ${
+                active
+                  ? 'border-green-600 bg-green-50/70 shadow-sm ring-2 ring-green-200'
+                  : 'border-slate-200 bg-white hover:border-green-300'
+              }`}
+            >
+              {plan.badge && (
+                <span className="absolute -top-2.5 right-4 px-2.5 py-0.5 rounded-full bg-yellow-300 text-green-950 text-[10px] font-bold border border-green-700/20 shadow-xs">
+                  {plan.badge}
+                </span>
+              )}
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-green-800">{plan.labelBn}</div>
+                  <div className="text-base font-extrabold text-slate-900 mt-0.5">{plan.durationBn}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-2xl font-extrabold font-mono tabular-nums text-green-900">
+                    ₹{plan.price}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex items-center justify-between text-xs">
+                <span className="text-slate-600">{plan.note}</span>
+                <span
+                  className={`font-bold ${
+                    active ? 'text-green-800' : 'text-slate-400'
+                  }`}
+                >
+                  {active ? '✓ নির্বাচিত' : 'বাছাই করুন'}
+                </span>
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -112,13 +202,13 @@ export function SubscriptionView() {
         <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 space-y-6">
           <div className="flex items-start justify-between gap-4 pb-5 border-b border-slate-100">
             <div>
-              <div className="text-xs font-medium text-green-700">Internetzone প্রো মেম্বারশিপ</div>
-              <h2 className="text-xl font-bold text-slate-900 mt-1">৩০ দিনের সম্পূর্ণ অ্যাক্সেস</h2>
-              <p className="text-xs text-slate-600 mt-1">সাইবার ক্যাফে ও ডিজিটাল সার্ভিস সেন্টারের জন্য সব টুল আনলিমিটেড</p>
+              <div className="text-xs font-medium text-green-700">নির্বাচিত প্ল্যান · Internetzone প্রো</div>
+              <h2 className="text-xl font-bold text-slate-900 mt-1">{selectedPlan.durationBn} সম্পূর্ণ অ্যাক্সেস</h2>
+              <p className="text-xs text-slate-600 mt-1">{selectedPlan.note} · সব টুল আনলিমিটেড</p>
             </div>
             <div className="text-right shrink-0">
-              <div className="text-3xl font-bold font-mono tabular-nums text-green-800">₹{PLAN_PRICE}</div>
-              <div className="text-xs text-slate-500">প্রতি {PLAN_DAYS} দিন</div>
+              <div className="text-3xl font-bold font-mono tabular-nums text-green-800">₹{selectedPlan.price}</div>
+              <div className="text-xs text-slate-500">{selectedPlan.days} দিন</div>
             </div>
           </div>
 
@@ -186,7 +276,7 @@ export function SubscriptionView() {
               </div>
               <p className="text-xs text-slate-600 text-center mt-3">
                 PhonePe, Google Pay, Paytm বা যেকোনো BHIM UPI অ্যাপ দিয়ে QR স্ক্যান করে{' '}
-                <strong className="font-mono text-green-900">₹{PLAN_PRICE}</strong> পেমেন্ট করুন।
+                <strong className="font-mono text-green-900">₹{selectedPlan.price}</strong> ({selectedPlan.durationBn}) পেমেন্ট করুন।
               </p>
             </div>
           </div>
@@ -195,10 +285,10 @@ export function SubscriptionView() {
             <h3 className="text-xs font-semibold text-slate-900">কীভাবে অ্যাক্টিভ করবেন?</h3>
             <ol className="space-y-2 list-decimal list-inside text-xs leading-relaxed">
               <li>
-                উপরের QR কোড স্ক্যান করে অথবা <strong>{CONTACT_PHONE}</strong> নম্বরে <strong>₹{PLAN_PRICE}</strong> ম্যানুয়াল পেমেন্ট করুন।
+                উপরের QR কোড স্ক্যান করে অথবা <strong>{CONTACT_PHONE}</strong> নম্বরে <strong>₹{selectedPlan.price}</strong> ({selectedPlan.durationBn}) ম্যানুয়াল পেমেন্ট করুন।
               </li>
               <li>WhatsApp-এ আপনার নাম, ইমেইল ও পেমেন্ট তথ্য জানান অথবা পাশের ফর্মে রিকোয়েস্ট পাঠান।</li>
-              <li>অ্যাডমিন ম্যানুয়ালি যাচাই করে আপনার অ্যাকাউন্টটি ৩০ দিনের জন্য অ্যাক্টিভ করে দেবেন।</li>
+              <li>অ্যাডমিন ম্যানুয়ালি যাচাই করে আপনার অ্যাকাউন্টটি {selectedPlan.durationBn} অ্যাক্টিভ করে দেবেন।</li>
             </ol>
           </div>
 
@@ -348,10 +438,76 @@ export function SubscriptionView() {
               />
             </div>
 
-            {feedback && (
+            {feedback && !lastSubmitted && (
               <p className={`text-xs ${feedback.type === 'ok' ? 'text-green-700' : 'text-red-600'}`}>
                 {feedback.text}
               </p>
+            )}
+
+            {lastSubmitted && (
+              <div
+                className={`rounded-xl border p-4 space-y-3 ${
+                  lastSubmitted.cloudSaved
+                    ? 'bg-green-50 border-green-300 text-green-950'
+                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 text-xs leading-relaxed">
+                    {lastSubmitted.cloudSaved ? (
+                      <CheckCircle2 className="w-4 h-4 text-green-700 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    )}
+                    <div className="space-y-1">
+                      <p className="font-bold">
+                        {lastSubmitted.cloudSaved
+                          ? 'রিকোয়েস্ট অ্যাডমিন প্যানেলে জমা হয়েছে!'
+                          : 'রিকোয়েস্ট এই ফোনে সেভ হয়েছে (ক্লাউডে পাঠানো যায়নি)'}
+                      </p>
+                      <p className="text-[11px] opacity-90">
+                        {lastSubmitted.cloudSaved
+                          ? 'অ্যাডমিনকে সাথে সাথে জানাতে নিচের WhatsApp বা Email বাটনে ক্লিক করে মেসেজ পাঠিয়ে দিন।'
+                          : 'দয়া করে নিচের WhatsApp বা Email বাটনে ক্লিক করে সরাসরি অ্যাডমিনের কাছে তথ্য পাঠান।'}
+                      </p>
+                      <p className="text-[11px] font-mono opacity-80">
+                        ID: {lastSubmitted.request.id} · {lastSubmitted.request.phone}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLastSubmitted(null)}
+                    aria-label="বন্ধ করুন"
+                    className="p-1 rounded hover:bg-black/5 shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <a
+                    href={`https://wa.me/91${CONTACT_PHONE}?text=${encodeURIComponent(
+                      buildAdminAlertMessage(lastSubmitted.request)
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    WhatsApp-এ অ্যাডমিনকে পাঠান
+                  </a>
+                  <a
+                    href={`mailto:${ADMIN_EMAIL}?subject=${encodeURIComponent(
+                      `Internetzone নতুন রিকোয়েস্ট - ${lastSubmitted.request.name} (${lastSubmitted.request.phone})`
+                    )}&body=${encodeURIComponent(buildAdminAlertMessage(lastSubmitted.request))}`}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold bg-white border border-green-300 text-green-900 rounded-lg hover:bg-green-100 transition-colors"
+                  >
+                    <Mail className="w-4 h-4" />
+                    Email-এ পাঠান
+                  </a>
+                </div>
+              </div>
             )}
 
             <button
@@ -360,18 +516,46 @@ export function SubscriptionView() {
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-slate-300"
             >
               <Send className="w-4 h-4" />
-              {submitting ? 'পাঠানো হচ্ছে...' : 'রিকোয়েস্ট জমা দিন (₹30 / 30 দিন)'}
+              {submitting ? 'পাঠানো হচ্ছে...' : `রিকোয়েস্ট জমা দিন (₹${selectedPlan.price} / ${selectedPlan.durationBn})`}
             </button>
 
             {myRequests.length > 0 && (
               <div className="pt-3 border-t border-slate-100 space-y-1.5">
                 <div className="text-xs font-semibold text-slate-700">আপনার আগের রিকোয়েস্ট</div>
                 {myRequests.map((r) => (
-                  <div key={r.id} className="flex items-center justify-between text-xs text-slate-600 py-1 border-b border-slate-50">
-                    <span>{r.paymentMethod} · ₹{r.amount}</span>
-                    <span className={r.status === 'approved' ? 'text-green-700 font-medium' : r.status === 'rejected' ? 'text-red-600' : 'text-amber-700'}>
-                      {r.status}
+                  <div
+                    key={r.id}
+                    className="flex items-center justify-between gap-2 text-xs text-slate-600 py-1.5 border-b border-slate-50"
+                  >
+                    <span>
+                      {r.paymentMethod} · ₹{r.amount}
                     </span>
+                    <div className="flex items-center gap-2">
+                      {r.status === 'pending' && (
+                        <a
+                          href={`https://wa.me/91${CONTACT_PHONE}?text=${encodeURIComponent(
+                            buildAdminAlertMessage(r)
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-700 hover:underline"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          জানান
+                        </a>
+                      )}
+                      <span
+                        className={
+                          r.status === 'approved'
+                            ? 'text-green-700 font-medium'
+                            : r.status === 'rejected'
+                            ? 'text-red-600'
+                            : 'text-amber-700'
+                        }
+                      >
+                        {r.status}
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>

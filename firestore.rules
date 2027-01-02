@@ -419,6 +419,43 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidLoginKey(loginKey);
     }
 
+    function isValidPublicRequest(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'phone', 'email', 'centerName',
+          'paymentMethod', 'transactionRef', 'amount', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'phone', 'email', 'centerName',
+          'paymentMethod', 'transactionRef', 'amount', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isValidPhone(data.phone) &&
+        data.email is string && data.email.size() <= 120 &&
+        data.centerName is string && data.centerName.size() <= 120 &&
+        isValidPaymentMethod(data.paymentMethod) &&
+        data.transactionRef is string && data.transactionRef.size() <= 120 &&
+        data.amount is number && data.amount >= 1 && data.amount <= 10000 &&
+        data.status == 'pending' &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    // Customer registration / activation requests — anyone can submit validated pending request; strictly admin-only read/manage
+    match /publicRequests/{requestId} {
+      allow get: if isAdmin() && isValidId(requestId);
+      allow list: if isAdmin();
+      allow create: if isValidId(requestId) &&
+        incoming().id == requestId &&
+        isValidPublicRequest(incoming());
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        incoming().status in ['pending', 'approved', 'rejected'] &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
     // Append-only customer work count logs — zero files/photos stored
     match /workLogs/{logId} {
       allow get: if isSignedIn() && isValidId(logId) && (
@@ -483,6 +520,68 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update: if isAdmin() && isValidId(adId) && isValidVaultAdBanner(incoming());
       allow delete: if isAdmin() && isValidId(adId);
+    }
+
+    function isValidSchemeForm(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'category', 'description', 'fileName',
+          'mimeType', 'fileSize', 'chunkCount', 'externalUrl',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'category', 'description', 'fileName',
+          'mimeType', 'fileSize', 'chunkCount', 'externalUrl',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.description is string && data.description.size() <= 500 &&
+        data.fileName is string && data.fileName.size() <= 180 &&
+        data.mimeType is string && data.mimeType.size() <= 100 &&
+        data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 10000000 &&
+        data.chunkCount is number && data.chunkCount >= 0 && data.chunkCount <= 12 &&
+        isValidSafeUrl(data.externalUrl) &&
+        data.updatedBy == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSchemeFormChunk(data) {
+      return data.keys().hasAll(['formId', 'index', 'data', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['formId', 'index', 'data', 'updatedBy', 'updatedAt']) &&
+        isValidId(data.formId) &&
+        data.index is number && data.index >= 0 && data.index <= 11 &&
+        data.data is string && data.data.size() >= 1 && data.data.size() <= 700000 &&
+        data.updatedBy == request.auth.uid &&
+        data.updatedAt == request.time;
+    }
+
+    // Govt scheme downloadable forms (non-PII public templates; UI strictly gated behind active customer login)
+    match /schemeForms/{formId} {
+      allow get, list: if true;
+      allow create: if isAdmin() &&
+        isValidId(formId) &&
+        incoming().id == formId &&
+        isValidSchemeForm(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(formId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        isValidSchemeForm(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(formId);
+    }
+
+    match /schemeFormChunks/{chunkId} {
+      allow get: if isValidId(chunkId);
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        isValidId(chunkId) &&
+        isValidSchemeFormChunk(incoming());
+      allow delete: if isAdmin() && isValidId(chunkId);
     }
   }
 }

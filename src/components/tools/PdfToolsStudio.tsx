@@ -9,6 +9,7 @@ import {
   imagesToPdfBlob,
   mergePdfFiles,
   renderPdfPagesToImages,
+  UNIVERSAL_IMAGE_ACCEPT,
 } from '../../lib/clientTools';
 import { useAuth } from '../../contexts/AuthContext';
 import { SubscriptionNotice } from '../SubscriptionGate';
@@ -118,7 +119,7 @@ function ImageToPdfTool() {
         <Upload className="w-7 h-7 text-green-700 mb-2" />
         <span className="text-sm font-semibold text-slate-900">একাধিক ছবি সিলেক্ট করুন (JPG / PNG)</span>
         <span className="text-xs text-slate-500 mt-1">পেইড প্রো টুল · ক্রম সাজিয়ে একটি PDF ডাউনলোড করুন</span>
-        <input type="file" accept="image/jpeg,image/png" multiple onChange={onFiles} className="hidden" />
+        <input type="file" accept={UNIVERSAL_IMAGE_ACCEPT} multiple onChange={onFiles} className="hidden" />
       </label>
 
       {items.length > 0 && (

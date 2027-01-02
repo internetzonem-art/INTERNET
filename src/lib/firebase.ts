@@ -14,6 +14,55 @@ export const ADMIN_EMAIL = 'mkmannaf2@gmail.com';
 export const CONTACT_PHONE = '9354304952';
 export const PLAN_PRICE = 30;
 export const PLAN_DAYS = 30;
+
+export interface SubscriptionPlanOption {
+  id: 'monthly' | 'half-yearly' | 'yearly';
+  labelBn: string;
+  durationBn: string;
+  days: number;
+  price: number;
+  badge?: string;
+  note: string;
+}
+
+export const SUBSCRIPTION_PLANS: SubscriptionPlanOption[] = [
+  {
+    id: 'monthly',
+    labelBn: '১ মাসের প্ল্যান',
+    durationBn: '৩০ দিন',
+    days: 30,
+    price: 30,
+    note: '১ মাসের সম্পূর্ণ অ্যাক্সেস',
+  },
+  {
+    id: 'half-yearly',
+    labelBn: '৬ মাসের প্ল্যান',
+    durationBn: '৬ মাস (১৮০ দিন)',
+    days: 180,
+    price: 150,
+    badge: 'জনপ্রিয় · ₹30 সেভ',
+    note: 'মাসে মাত্র ₹25 পড়ে',
+  },
+  {
+    id: 'yearly',
+    labelBn: '১ বছরের প্ল্যান',
+    durationBn: '১ বছর (৩৬৫ দিন)',
+    days: 365,
+    price: 250,
+    badge: 'সেরা অফার · ₹110 সেভ',
+    note: 'মাসে মাত্র ₹21 পড়ে',
+  },
+];
+
+export function getPlanByPrice(amount: number): SubscriptionPlanOption {
+  const rounded = Math.round(Number(amount) || 0);
+  const exact = SUBSCRIPTION_PLANS.find((p) => p.price === rounded);
+  if (exact) return exact;
+  if (rounded >= 240) return SUBSCRIPTION_PLANS[2];
+  if (rounded >= 140) return SUBSCRIPTION_PLANS[1];
+  return SUBSCRIPTION_PLANS[0];
+}
+
 export const APP_LOGO_PATH = '/assets/aistudio/file_0000000099cc9211b9d75e93437d95fd_4c1851b3.png';
 
 // Initialize Firebase Web Modular SDK using the explicit named database ID.

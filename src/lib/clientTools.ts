@@ -3,22 +3,18 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import JSZip from 'jszip';
 
+import {
+  loadUniversalImageFromFile,
+  SUPPORTED_FORMAT_LABEL,
+  UNIVERSAL_IMAGE_ACCEPT,
+} from './universalImageLoader';
+
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+export { SUPPORTED_FORMAT_LABEL, UNIVERSAL_IMAGE_ACCEPT };
+
 export function loadImageFromFile(file: File): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('ছবিটি লোড করা যায়নি।'));
-    };
-    img.src = url;
-  });
+  return loadUniversalImageFromFile(file);
 }
 
 export function loadImageFromDataUrl(dataUrl: string): Promise<HTMLImageElement> {

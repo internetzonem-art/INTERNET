@@ -197,6 +197,39 @@
         "syncedBy": { "type": "string", "maxLength": 128 }
       },
       "required": ["id", "enabled", "syncedBy"]
+    },
+    "SchemeForm": {
+      "title": "SchemeForm",
+      "description": "Downloadable government scheme application form metadata uploaded by admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 500 },
+        "fileName": { "type": "string", "maxLength": 180 },
+        "mimeType": { "type": "string", "maxLength": 100 },
+        "fileSize": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "externalUrl": { "type": "string", "maxLength": 250 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "fileName", "mimeType", "fileSize", "chunkCount", "externalUrl", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "SchemeFormChunk": {
+      "title": "SchemeFormChunk",
+      "description": "Base64 chunk of an uploaded scheme form PDF/image stored under 1 MiB document limit.",
+      "type": "object",
+      "properties": {
+        "formId": { "type": "string", "maxLength": 128 },
+        "index": { "type": "number" },
+        "data": { "type": "string", "maxLength": 700000 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["formId", "index", "data", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -247,6 +280,14 @@
     "/vaultAdBanners/{adId}": {
       "schema": { "$ref": "#/entities/VaultAdBanner" },
       "description": "Admin-only cloud backup of homepage promotional ad banners."
+    },
+    "/schemeForms/{formId}": {
+      "schema": { "$ref": "#/entities/SchemeForm" },
+      "description": "Metadata for admin-uploaded government scheme forms downloadable by active logged-in customers."
+    },
+    "/schemeFormChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/SchemeFormChunk" },
+      "description": "Chunked base64 file payloads for scheme forms (keyed as {formId}_{index})."
     }
   }
 }

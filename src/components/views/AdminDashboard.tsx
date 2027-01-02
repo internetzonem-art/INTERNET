@@ -8,8 +8,10 @@ import {
   Edit3,
   Eye,
   EyeOff,
+  FileDown,
   KeyRound,
   LogOut,
+  Mail,
   Megaphone,
   MessageCircle,
   Plus,
@@ -27,7 +29,9 @@ import {
   CONTACT_PHONE,
   PLAN_DAYS,
   PLAN_PRICE,
+  SUBSCRIPTION_PLANS,
   auth,
+  getPlanByPrice,
   logOutFirebase,
   normalizePhoneDigits,
   signInWithGoogle,
@@ -49,6 +53,7 @@ import {
   createCustomerClient,
   deleteCustomerClient,
   exportLocalSnapshot,
+  fetchCloudRequestsForAdmin,
   getDashboardDataClient,
   importLocalSnapshot,
   isCloudAdminConnected,
@@ -60,6 +65,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { BANNER_STYLE_MAP, NoticeBannerBar } from '../TopNoticeBanner';
 import { HomeAdBannerManager } from '../HomeAdBannerManager';
+import { SchemeFormsManager } from '../SchemeFormsManager';
 import {
   PaymentLedgerRecord,
   PaymentMethod,
@@ -82,7 +88,7 @@ import {
   todayIso,
 } from '../../lib/types';
 
-type AdminTab = 'users' | 'work-report' | 'requests' | 'payments' | 'notice' | 'settings';
+type AdminTab = 'users' | 'work-report' | 'requests' | 'payments' | 'notice' | 'scheme-forms' | 'settings';
 type StatusFilter = 'all' | 'active' | 'expiring' | 'pending' | 'expired' | 'suspended';
 
 interface CreatedCustomerSummary {
@@ -120,6 +126,16 @@ export function AdminDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
+  const sortRequestsList = useCallback((list: SubscriptionRequestRecord[]) => {
+    return [...list].sort((a, b) => {
+      if (a.status === 'pending' && b.status !== 'pending') return -1;
+      if (a.status !== 'pending' && b.status === 'pending') return 1;
+      const at = typeof a.createdAt === 'string' ? a.createdAt : '';
+      const bt = typeof b.createdAt === 'string' ? b.createdAt : '';
+      return bt > at ? 1 : bt < at ? -1 : 0;
+    });
+  }, []);
+
   const loadAll = useCallback(async () => {
     if (!isAdmin) {
       setLoading(false);
@@ -133,16 +149,19 @@ export function AdminDashboard() {
       const subs = [...data.subscribers].sort((a, b) => (a.expiryDate > b.expiryDate ? 1 : -1));
       setSubscribers(subs);
 
-      const reqs = [...data.requests].sort((a, b) =>
-        a.status === 'pending' && b.status !== 'pending' ? -1 : 1
-      );
-      setRequests(reqs);
+      setRequests(sortRequestsList(data.requests));
 
       const pays = [...data.payments].sort((a, b) => (b.paidOn > a.paidOn ? 1 : -1));
       setPayments(pays);
 
       setWorkLogs(data.workLogs);
       setBanner(data.banner);
+
+      // Pull live registration/activation requests submitted from any customer device
+      void (async () => {
+        const cloudReqs = await fetchCloudRequestsForAdmin();
+        setRequests(sortRequestsList(cloudReqs));
+      })();
 
       // Verify live cross-device login presence in Firestore (bounded to 60 users)
       void (async () => {
@@ -160,11 +179,19 @@ export function AdminDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, sortRequestsList]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!isAdmin || tab !== 'requests') return;
+    void (async () => {
+      const cloudReqs = await fetchCloudRequestsForAdmin();
+      setRequests(sortRequestsList(cloudReqs));
+    })();
+  }, [isAdmin, tab, sortRequestsList]);
 
   // Aggregate work counts per subscriberId
   const workBySubscriber = useMemo(() => {
@@ -247,10 +274,10 @@ export function AdminDashboard() {
     });
   }, [subscribers, search, statusFilter]);
 
-  const renew30Days = async (sub: SubscriberRecord) => {
+  const renewPlan = async (sub: SubscriberRecord, days: number, amount: number) => {
     setActionError('');
     try {
-      renewCustomerClient(sub.id, user?.id || 'ADMIN');
+      renewCustomerClient(sub.id, user?.id || 'ADMIN', days, amount);
       scheduleAutoCloudBackup();
       await loadAll();
     } catch (err) {
@@ -452,6 +479,15 @@ export function AdminDashboard() {
           ব্যানার / নোটিশ
         </button>
         <button
+          onClick={() => setTab('scheme-forms')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            tab === 'scheme-forms' ? 'bg-white text-green-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <FileDown className="w-3.5 h-3.5" />
+          সরকারি ফর্ম
+        </button>
+        <button
           onClick={() => setTab('settings')}
           className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
             tab === 'settings' ? 'bg-white text-green-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
@@ -556,7 +592,7 @@ export function AdminDashboard() {
                     const waRemind = `https://wa.me/${cleanWhatsAppPhone(sub.phone)}?text=${encodeURIComponent(
                       `নমস্কার ${sub.name}, আপনার Internetzone সাবস্ক্রিপশন স্ট্যাটাস: ${st.toUpperCase()} (মেয়াদ শেষ: ${formatDateBn(
                         sub.expiryDate
-                      )})। রিনিউ করতে ${CONTACT_PHONE} নম্বরে ₹${PLAN_PRICE} / ${PLAN_DAYS} দিন পেমেন্ট করুন।`
+                      )})। রিনিউ করতে ${CONTACT_PHONE} নম্বরে পেমেন্ট করুন (₹30/মাস · ₹150/৬মাস · ₹250/বছর)।`
                     )}`;
                     return (
                       <tr key={sub.id} className="hover:bg-green-50/40">
@@ -619,11 +655,25 @@ export function AdminDashboard() {
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex items-center gap-1">
                             <button
-                              onClick={() => void renew30Days(sub)}
+                              onClick={() => void renewPlan(sub, 30, 30)}
                               title="+30 দিন রিনিউ ও ₹30 লগ"
                               className="px-2 py-1 text-[11px] font-semibold bg-green-600 text-white rounded hover:bg-green-700 whitespace-nowrap"
                             >
                               +30 দিন
+                            </button>
+                            <button
+                              onClick={() => void renewPlan(sub, 180, 150)}
+                              title="+6 মাস (180 দিন) রিনিউ ও ₹150 লগ"
+                              className="px-2 py-1 text-[11px] font-semibold bg-emerald-700 text-white rounded hover:bg-emerald-800 whitespace-nowrap"
+                            >
+                              +6 মাস
+                            </button>
+                            <button
+                              onClick={() => void renewPlan(sub, 365, 250)}
+                              title="+1 বছর (365 দিন) রিনিউ ও ₹250 লগ"
+                              className="px-2 py-1 text-[11px] font-semibold bg-slate-800 text-white rounded hover:bg-slate-900 whitespace-nowrap"
+                            >
+                              +1 বছর
                             </button>
                             {st === 'suspended' ? (
                               <button
@@ -680,48 +730,123 @@ export function AdminDashboard() {
         <WorkReportPanel subscribers={subscribers} workLogs={workLogs} workBySubscriber={workBySubscriber} />
       ) : tab === 'requests' ? (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">অ্যাক্টিভেশন ও রেজিস্ট্রেশন রিকোয়েস্ট</h2>
+              <p className="text-xs text-slate-500">
+                মোট {requests.length} টি · অপেক্ষমাণ {stats.pendingReqs} টি
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              রিফ্রেশ
+            </button>
+          </div>
+
+          {!isCloudAdminConnected() && (
+            <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+              <span>
+                <strong>নোট:</strong> অন্য ডিভাইস থেকে আসা কাস্টমার রিকোয়েস্ট দেখতে Google ক্লাউড সিঙ্ক চালু করুন।
+              </span>
+              <button
+                type="button"
+                onClick={() => setTab('settings')}
+                className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-lg whitespace-nowrap"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                Google সিঙ্ক চালু করুন
+              </button>
+            </div>
+          )}
+
           {requests.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">কোনো অ্যাক্টিভেশন রিকোয়েস্ট নেই।</div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {requests.map((r) => (
-                <div key={r.id} className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                  <div className="space-y-0.5 text-sm">
-                    <div className="font-semibold text-slate-900">
-                      {r.name}{' '}
-                      <span className="text-xs font-normal text-slate-500">
-                        · {r.phone}
-                      </span>
+              {requests.map((r) => {
+                const reqDateLabel =
+                  typeof r.createdAt === 'string' && r.createdAt
+                    ? new Date(r.createdAt).toLocaleString('bn-IN', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })
+                    : '';
+                const waReply = `https://wa.me/${cleanWhatsAppPhone(r.phone)}?text=${encodeURIComponent(
+                  `নমস্কার ${r.name}, আপনার Internetzone রিকোয়েস্ট (₹${r.amount} / ${r.paymentMethod}) আমরা পেয়েছি।`
+                )}`;
+                return (
+                  <div
+                    key={r.id}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                  >
+                    <div className="space-y-1 text-sm">
+                      <div className="font-semibold text-slate-900">
+                        {r.name}{' '}
+                        <span className="text-xs font-mono font-normal text-slate-500">
+                          · {r.phone}
+                        </span>
+                        {r.centerName && (
+                          <span className="text-xs font-normal text-slate-600">
+                            {' '}
+                            · {r.centerName}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-600">
+                        {r.paymentMethod} · ₹{r.amount} · Ref:{' '}
+                        <span className="font-mono">{r.transactionRef || '—'}</span>
+                        {reqDateLabel && <span className="text-slate-400"> · {reqDateLabel}</span>}
+                      </div>
+                      {r.email && (
+                        <div className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                          <Mail className="w-3 h-3" />
+                          {r.email}
+                        </div>
+                      )}
                     </div>
-                    <div className="text-xs text-slate-600">
-                      {r.paymentMethod} · ₹{r.amount} · Ref: <span className="font-mono">{r.transactionRef || '—'}</span>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <a
+                        href={waReply}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-green-50 border border-green-300 text-green-900 rounded-lg hover:bg-green-100"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        WhatsApp
+                      </a>
+                      {r.status === 'pending' ? (
+                        <>
+                          <button
+                            onClick={() => void approveRequest(r)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-green-600 text-white rounded-lg hover:bg-green-700"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Approve (+{getPlanByPrice(r.amount).days} দিন)
+                          </button>
+                          <button
+                            onClick={() => void rejectRequest(r)}
+                            className="px-3 py-1.5 text-xs border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      ) : (
+                        <span
+                          className={`text-xs font-semibold ${
+                            r.status === 'approved' ? 'text-green-700' : 'text-red-600'
+                          }`}
+                        >
+                          {r.status}
+                        </span>
+                      )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {r.status === 'pending' ? (
-                      <>
-                        <button
-                          onClick={() => void approveRequest(r)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-green-600 text-white rounded-lg hover:bg-green-700"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Approve (+30 দিন)
-                        </button>
-                        <button
-                          onClick={() => void rejectRequest(r)}
-                          className="px-3 py-1.5 text-xs border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50"
-                        >
-                          Reject
-                        </button>
-                      </>
-                    ) : (
-                      <span className={`text-xs font-semibold ${r.status === 'approved' ? 'text-green-700' : 'text-red-600'}`}>
-                        {r.status}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -730,6 +855,8 @@ export function AdminDashboard() {
           <NoticeBannerManager initialBanner={banner} onSaved={(b) => setBanner(b)} />
           <HomeAdBannerManager />
         </div>
+      ) : tab === 'scheme-forms' ? (
+        <SchemeFormsManager onOpenSettings={() => setTab('settings')} />
       ) : tab === 'settings' ? (
         <AdminSecuritySettings onRestored={() => void loadAll()} />
       ) : (
@@ -1535,8 +1662,35 @@ function SubscriberFormModal({
               ))}
             </select>
           </div>
+          <div className="sm:col-span-2 space-y-1.5">
+            <label className="block text-xs font-medium text-slate-700">দ্রুত প্ল্যান বাছাই করুন</label>
+            <div className="grid grid-cols-3 gap-2">
+              {SUBSCRIPTION_PLANS.map((p) => {
+                const selected = planDays === p.days && amountPaid === p.price;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setPlanDays(p.days);
+                      setAmountPaid(p.price);
+                      setExpiryDate(addDaysIso(startDate, p.days));
+                    }}
+                    className={`px-2 py-2 rounded-lg border text-center transition-colors ${
+                      selected
+                        ? 'bg-green-700 text-white border-green-700 font-bold'
+                        : 'bg-green-50/50 text-slate-800 border-green-200 hover:bg-green-100 font-semibold'
+                    }`}
+                  >
+                    <div className="text-xs font-mono">₹{p.price}</div>
+                    <div className="text-[10px] opacity-90">{p.durationBn}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">প্ল্যান দিন (ডিফল্ট ৩০)</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">প্ল্যান দিন (30 / 180 / 365)</label>
             <input
               type="number"
               min={1}

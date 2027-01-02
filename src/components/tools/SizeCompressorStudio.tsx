@@ -14,6 +14,7 @@ import {
   compressPdfToTargetBytes,
   downloadBlob,
   formatBytes,
+  UNIVERSAL_IMAGE_ACCEPT,
 } from '../../lib/clientTools';
 import { useAuth } from '../../contexts/AuthContext';
 
@@ -110,10 +111,13 @@ export function SizeCompressorStudio() {
   const handleFileChange = (file: File | undefined | null) => {
     if (!file) return;
     clearResult();
-    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    const isImage = file.type.startsWith('image/');
+    const lowerName = file.name.toLowerCase();
+    const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+    const isImage =
+      file.type.startsWith('image/') ||
+      /\.(jpg|jpeg|png|webp|avif|gif|tiff|tif|bmp|heic|heif|jxl|ico|tga|svg|eps|ai|cdr|raw|cr2|cr3|nef|arw|dng|orf|rw2|psd|psb|xcf|kra|afphoto)$/i.test(lowerName);
     if (!isPdf && !isImage) {
-      setErrorMsg('শুধুমাত্র Image (JPG, PNG, WebP) অথবা PDF ফাইল আপলোড করুন।');
+      setErrorMsg('সঠিক Image (JPG, PNG, WEBP, HEIC, TIFF, RAW, PSD...) অথবা PDF ফাইল আপলোড করুন।');
       return;
     }
 
@@ -291,7 +295,7 @@ export function SizeCompressorStudio() {
             </span>
             <input
               type="file"
-              accept="image/*,application/pdf,.pdf"
+              accept={UNIVERSAL_IMAGE_ACCEPT}
               onChange={(e) => {
                 handleFileChange(e.target.files?.[0]);
                 e.target.value = '';

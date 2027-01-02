@@ -25,6 +25,7 @@ import {
   loadImageFromFile,
   setJpegDpi,
   setPngDpi,
+  UNIVERSAL_IMAGE_ACCEPT,
 } from '../../lib/clientTools';
 import {
   BgModelQuality,
@@ -741,7 +742,7 @@ function PassportPhotoTool({
               {img ? 'নতুন ছবি পরিবর্তন করুন' : 'পাসপোর্ট ছবি সিলেক্ট করুন'}
             </span>
             <span className="text-xs text-slate-500 mt-1">JPG / PNG — শুধুমাত্র ব্রাউজারে</span>
-            <input type="file" accept="image/*" onChange={handleUpload} className="hidden" />
+            <input type="file" accept={UNIVERSAL_IMAGE_ACCEPT} onChange={handleUpload} className="hidden" />
           </label>
           {error && <p className="text-xs text-red-600">{error}</p>}
 
@@ -1215,7 +1216,7 @@ function AiPhotoEnhanceTool({
             {origImg ? 'অন্য ছবি সিলেক্ট করুন' : 'যেকোনো ঝাপসা / ডার্ক ছবি দিন'}
           </span>
           <span className="text-xs text-slate-500 mt-1">পেইড প্রো AI এনহ্যান্স · ব্রাউজারেই নিরাপদে প্রসেস হয়</span>
-          <input type="file" accept="image/*" onChange={handleUpload} className="hidden" />
+          <input type="file" accept={UNIVERSAL_IMAGE_ACCEPT} onChange={handleUpload} className="hidden" />
         </label>
 
         <div>
@@ -1472,7 +1473,7 @@ function AiBgRemoverTool({
             {sourceFile ? 'অন্য ছবি সিলেক্ট করুন' : 'যেকোনো ছবি আপলোড করুন'}
           </span>
           <span className="text-xs text-slate-500 mt-1">পেইড প্রো AI · ব্রাউজারেই নিরাপদে প্রসেস হয়</span>
-          <input type="file" accept="image/*" onChange={handleUpload} className="hidden" />
+          <input type="file" accept={UNIVERSAL_IMAGE_ACCEPT} onChange={handleUpload} className="hidden" />
         </label>
 
         <div>
@@ -1806,7 +1807,7 @@ function ImageResizerTool({
             {img ? 'অন্য ছবি বা সিগনেচার সিলেক্ট করুন' : 'ফটো বা সিগনেচার আপলোড করুন'}
           </span>
           <span className="text-xs text-slate-500 mt-1">পেইড প্রো টুল · ব্রাউজারেই প্রসেস হবে</span>
-          <input type="file" accept="image/*" onChange={handleUpload} className="hidden" />
+          <input type="file" accept={UNIVERSAL_IMAGE_ACCEPT} onChange={handleUpload} className="hidden" />
         </label>
 
         {img && (
@@ -2030,7 +2031,7 @@ function PhotoSigMergerTool({
               <span className="text-xs font-medium text-slate-800">{photo ? 'ছবি বদলান' : 'ছবি দিন'}</span>
               <input
                 type="file"
-                accept="image/*"
+                accept={UNIVERSAL_IMAGE_ACCEPT}
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (f) setPhoto(await loadImageFromFile(f));
@@ -2043,7 +2044,7 @@ function PhotoSigMergerTool({
               <span className="text-xs font-medium text-slate-800">{sig ? 'সিগনেচার বদলান' : 'সিগনেচার দিন'}</span>
               <input
                 type="file"
-                accept="image/*"
+                accept={UNIVERSAL_IMAGE_ACCEPT}
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (f) setSig(await loadImageFromFile(f));
@@ -2145,7 +2146,7 @@ function SignatureCleanerTool({
             <span className="text-xs text-slate-500 mt-1">ধূসর কাগজকে ঝকঝকে সাদা করে</span>
             <input
               type="file"
-              accept="image/*"
+              accept={UNIVERSAL_IMAGE_ACCEPT}
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 if (f) setImg(await loadImageFromFile(f));

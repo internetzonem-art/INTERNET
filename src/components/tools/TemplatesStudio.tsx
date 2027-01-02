@@ -13,7 +13,7 @@ import {
   Trash2,
   UserCheck,
 } from 'lucide-react';
-import { downloadDataUrl } from '../../lib/clientTools';
+import { downloadDataUrl, UNIVERSAL_IMAGE_ACCEPT } from '../../lib/clientTools';
 import { useAuth } from '../../contexts/AuthContext';
 import { SubscriptionNotice } from '../SubscriptionGate';
 
@@ -209,7 +209,7 @@ function ResumeBuilder({
           <InputField label="ঠিকানা" value={address} onChange={setAddress} />
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">ছবি (ঐচ্ছিক - ব্রাউজারেই থাকবে)</label>
-            <input type="file" accept="image/*" onChange={handlePhoto} className="text-xs w-full" />
+            <input type="file" accept={UNIVERSAL_IMAGE_ACCEPT} onChange={handlePhoto} className="text-xs w-full" />
           </div>
           <TextAreaField label="উদ্দেশ্য (Career Objective)" value={objective} onChange={setObjective} rows={2} />
           <TextAreaField label="শিক্ষাগত যোগ্যতা (প্রতি লাইনে একটি)" value={education} onChange={setEducation} rows={3} />

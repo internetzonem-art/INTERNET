@@ -1,5 +1,5 @@
 import React from 'react';
-import { CONTACT_PHONE, PLAN_DAYS, PLAN_PRICE } from '../../lib/firebase';
+import { CONTACT_PHONE } from '../../lib/firebase';
 
 export function PoliciesView() {
   return (
@@ -32,7 +32,7 @@ export function PoliciesView() {
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-2.5">
         <h2 className="text-base font-bold text-slate-900">৩. সাবস্ক্রিপশন ও রিফান্ড নীতি</h2>
         <p className="text-sm text-slate-700 leading-relaxed">
-          প্রো টুলসমূহ ব্যবহারের জন্য {PLAN_DAYS} দিনের সাবস্ক্রিপশন ফি ₹{PLAN_PRICE}। পেমেন্ট সম্পূর্ণ ম্যানুয়াল (কোনো অটোমেটিক পেমেন্ট গেটওয়ে বা অটো-রিনিউয়াল নেই)।
+          প্রো টুলসমূহ ব্যবহারের জন্য ৩টি সাবস্ক্রিপশন প্ল্যান রয়েছে: <strong>₹30 (৩০ দিন / ১ মাস)</strong>, <strong>₹150 (৬ মাস / ১৮০ দিন)</strong> এবং <strong>₹250 (১ বছর / ৩৬৫ দিন)</strong>। পেমেন্ট সম্পূর্ণ ম্যানুয়াল (কোনো অটোমেটিক পেমেন্ট গেটওয়ে বা অটো-রিনিউয়াল নেই)।
           পেমেন্ট সংক্রান্ত যেকোনো সহায়তার জন্য সরাসরি যোগাযোগ করুন: <strong className="font-mono">{CONTACT_PHONE}</strong>।
         </p>
       </section>

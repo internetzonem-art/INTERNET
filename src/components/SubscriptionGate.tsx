@@ -21,9 +21,7 @@ export function SubscriptionNotice({ toolName, onOpenSubscription }: Subscriptio
       <div className="flex items-start gap-2.5 text-sm text-amber-900">
         <Lock className="w-4 h-4 mt-0.5 shrink-0 text-amber-700" />
         <p className="leading-snug">
-          <span className="font-semibold">পেইড টুল:</span> এটি ব্যবহার করতে{' '}
-          <span className="font-mono tabular-nums font-semibold">₹{PLAN_PRICE}</span> /{' '}
-          <span className="font-mono tabular-nums font-semibold">{PLAN_DAYS}</span> দিনের Active আইডি দিয়ে লগইন করুন ({CONTACT_PHONE})।
+          <span className="font-semibold">পেইড টুল:</span> Active আইডি দিয়ে লগইন করুন · প্ল্যান: <span className="font-mono font-semibold">₹30</span> (৩০ দিন) · <span className="font-mono font-semibold">₹150</span> (৬ মাস) · <span className="font-mono font-semibold">₹250</span> (১ বছর) · ({CONTACT_PHONE})।
         </p>
       </div>
       <div className="flex items-center gap-2 shrink-0">
@@ -91,7 +89,7 @@ export function PaidToolGate({
 
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
           <Lock className="w-3.5 h-3.5 text-amber-700" />
-          পেইড প্রো টুল · ₹{PLAN_PRICE} / {PLAN_DAYS} দিন
+          পেইড প্রো টুল · ₹30 (১ মাস) · ₹150 (৬ মাস) · ₹250 (১ বছর)
         </div>
 
         <div className="space-y-2">

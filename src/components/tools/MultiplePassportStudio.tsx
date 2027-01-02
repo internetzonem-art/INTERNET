@@ -22,6 +22,7 @@ import {
   loadImageFromFile,
   setJpegDpi,
   setPngDpi,
+  UNIVERSAL_IMAGE_ACCEPT,
 } from '../../lib/clientTools';
 import {
   BgRemovalProgress,
@@ -818,7 +819,7 @@ export function MultiplePassportStudio({ onOpenSubscription }: MultiplePassportS
               একসাথে ছবি আপলোড (সর্বোচ্চ ৬টি)
               <input
                 type="file"
-                accept="image/*"
+                accept={UNIVERSAL_IMAGE_ACCEPT}
                 multiple
                 onChange={handleBatchUpload}
                 className="hidden"
@@ -930,7 +931,7 @@ export function MultiplePassportStudio({ onOpenSubscription }: MultiplePassportS
                     : `${activePerson.label}-এর ছবি আপলোড করুন`}
                 </span>
                 <span className="text-[11px] text-slate-500 mt-0.5">JPG / PNG — শুধুমাত্র ব্রাউজারে</span>
-                <input type="file" accept="image/*" onChange={handleSingleUpload} className="hidden" />
+                <input type="file" accept={UNIVERSAL_IMAGE_ACCEPT} onChange={handleSingleUpload} className="hidden" />
               </label>
 
               {error && <p className="text-xs text-red-600">{error}</p>}

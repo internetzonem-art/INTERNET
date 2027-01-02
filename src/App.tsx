@@ -3,10 +3,13 @@ import {
   BookOpen,
   CreditCard,
   Crop,
+  FileDown,
   FileText,
   Globe,
+  Heart,
   Home,
   Image as ImageIcon,
+  Images,
   LayoutTemplate,
   Lock,
   LogIn,
@@ -14,6 +17,7 @@ import {
   Menu,
   Minimize2,
   Phone,
+  ScanLine,
   ShieldCheck,
   Sparkles,
   Sprout,
@@ -29,15 +33,20 @@ import { CustomerLoginModal } from './components/CustomerLoginModal';
 import { PaidToolGate } from './components/SubscriptionGate';
 import { OverviewView } from './components/views/OverviewView';
 import { PhotoStudio } from './components/tools/PhotoStudio';
+import { ImageToolsStudio } from './components/tools/ImageToolsStudio';
 import { MultiplePassportStudio } from './components/tools/MultiplePassportStudio';
 import { CardPvcStudio } from './components/tools/CardPvcStudio';
+import { A4DocumentScannerStudio } from './components/tools/A4DocumentScannerStudio';
 import { ColorAadhaarPrintStudio } from './components/tools/ColorAadhaarPrintStudio';
 import { FarmerPvcMaker } from './components/tools/FarmerPvcMaker';
+import { FarmerNewDesignStudio } from './components/tools/FarmerNewDesignStudio';
 import { PdfToolsStudio } from './components/tools/PdfToolsStudio';
 import { PdfCropperStudio } from './components/tools/PdfCropperStudio';
 import { SizeCompressorStudio } from './components/tools/SizeCompressorStudio';
 import { TemplatesStudio } from './components/tools/TemplatesStudio';
+import { MarriageCardStudio } from './components/tools/MarriageCardStudio';
 import { GovtPortalsView } from './components/views/GovtPortalsView';
+import { GovtSchemeFormsView } from './components/views/GovtSchemeFormsView';
 import { FormsGuidesView } from './components/views/FormsGuidesView';
 import { SubscriptionView } from './components/views/SubscriptionView';
 import { AdminDashboard } from './components/views/AdminDashboard';
@@ -51,17 +60,22 @@ const NAV_ITEMS: {
 }[] = [
   { id: 'overview', label: 'হোম / ড্যাশবোর্ড', icon: Home },
   { id: 'photo-studio', label: 'ফটো ও সিগনেচার', icon: ImageIcon, paid: true },
+  { id: 'image-tools', label: 'ইমেজ টুলস (৩০টি)', icon: Images, paid: true },
   { id: 'multi-passport', label: 'মাল্টি পাসপোর্ট (৬ জন)', icon: Users, paid: true },
   { id: 'card-pvc', label: 'PVC কার্ড ও স্ক্যান', icon: CreditCard, paid: true },
+  { id: 'a4-scanner', label: 'A4 ডকুমেন্ট স্ক্যানার', icon: ScanLine, paid: true },
   { id: 'color-aadhaar', label: 'কালার আধার প্রিন্ট', icon: Sparkles, paid: true },
   { id: 'farmer-pvc', label: 'ফার্মার PVC কার্ড মেকার', icon: Sprout, paid: true },
+  { id: 'farmer-new-design', label: 'Farmer ID New Design', icon: Sparkles, paid: true },
   { id: 'pdf-tools', label: 'PDF টুলস', icon: FileText, paid: true },
   { id: 'pdf-cropper', label: 'PDF ক্রপার', icon: Crop, paid: true },
   { id: 'size-compressor', label: 'সাইজ কমপ্রেসার (KB/MB)', icon: Minimize2, paid: true },
   { id: 'templates', label: 'টেমপ্লেট ও কার্ড', icon: LayoutTemplate, paid: true },
+  { id: 'marriage-card', label: 'বিয়ের কার্ড মেকার', icon: Heart, paid: true },
   { id: 'govt-portals', label: 'সরকারি ওয়েবসাইট', icon: Globe, paid: true },
+  { id: 'scheme-forms', label: 'সরকারি প্রকল্পের ফর্ম', icon: FileDown, paid: true },
   { id: 'forms-guides', label: 'ফর্ম ও গাইড', icon: BookOpen, paid: true },
-  { id: 'subscription', label: 'সাবস্ক্রিপশন (₹30)', icon: Phone },
+  { id: 'subscription', label: 'সাবস্ক্রিপশন (₹30/150/250)', icon: Phone },
   { id: 'policies', label: 'প্রাইভেসি ও নীতি', icon: ShieldCheck },
 ];
 
@@ -145,11 +159,13 @@ function AppShell() {
       {/* Quiet Contact & Privacy Footer + hidden @ admin trigger */}
       <div className="p-4 border-t border-green-100 space-y-2 text-xs text-slate-600 bg-green-50/40">
         <div className="font-mono tabular-nums font-semibold text-slate-900">যোগাযোগ: {CONTACT_PHONE}</div>
-        <div>
-          প্ল্যান: <span className="font-mono tabular-nums font-semibold text-green-900">₹{PLAN_PRICE} / {PLAN_DAYS}</span> দিন
+        <div className="px-2.5 py-1.5 rounded-lg bg-amber-200/90 border border-amber-400/60 text-green-950 font-mono tabular-nums font-extrabold text-[11px] text-center shadow-xs">
+          ₹30/মাস · ₹150/৬মাস · ₹250/বছর
         </div>
-        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-          <span>সব ফাইল ব্রাউজারেই প্রসেস হয়</span>
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-green-700 text-white font-bold">
+            জিরো সার্ভার আপলোড
+          </span>
           <button
             type="button"
             onClick={() => navigate('admin')}
@@ -251,6 +267,15 @@ function AppShell() {
               <PhotoStudio onOpenSubscription={() => navigate('subscription')} />
             </PaidToolGate>
           )}
+          {section === 'image-tools' && (
+            <PaidToolGate
+              toolName="ইমেজ টুলস / Image Tools (৩০টি টুল)"
+              description="KB কমপ্রেস (5KB–2MB), রিসাইজ (px/cm/mm/in), রিয়েল DPI, ক্রপ, রোটেট, ফ্লিপ, বর্ডার, রাউন্ড কর্নার, ওয়াটারমার্ক, ব্লার, পিক্সেলেট, PAN/SSC/UPSC, ফ্যাভিকন ও ফরম্যাট কনভার্টার।"
+              onOpenSubscription={() => navigate('subscription')}
+            >
+              <ImageToolsStudio onOpenSubscription={() => navigate('subscription')} />
+            </PaidToolGate>
+          )}
           {section === 'multi-passport' && (
             <PaidToolGate
               toolName="মাল্টিপল পাসপোর্ট ফটো মেকার (সর্বোচ্চ ৬ জন)"
@@ -267,6 +292,15 @@ function AppShell() {
               onOpenSubscription={() => navigate('subscription')}
             >
               <CardPvcStudio onOpenSubscription={() => navigate('subscription')} />
+            </PaidToolGate>
+          )}
+          {section === 'a4-scanner' && (
+            <PaidToolGate
+              toolName="A4 ডকুমেন্ট স্ক্যানার (মাল্টি-পেজ)"
+              description="একসাথে একাধিক ডকুমেন্ট ছবি বা PDF স্ক্যান করুন — 4-কোণ সোজা, Xerox B&W মোড, ক্রম পরিবর্তন ও একসাথে A4 PDF / ZIP ডাউনলোড।"
+              onOpenSubscription={() => navigate('subscription')}
+            >
+              <A4DocumentScannerStudio onOpenSubscription={() => navigate('subscription')} />
             </PaidToolGate>
           )}
           {section === 'color-aadhaar' && (
@@ -293,6 +327,15 @@ function AppShell() {
                 </div>
                 <FarmerPvcMaker onOpenSubscription={() => navigate('subscription')} />
               </div>
+            </PaidToolGate>
+          )}
+          {section === 'farmer-new-design' && (
+            <PaidToolGate
+              toolName="Farmer ID New Design (১২টি প্রিমিয়াম ডিজাইন)"
+              description="Farmer Registration Form PDF থেকে অটো তথ্য ও ছবি নিয়ে ১২টি নতুন রিফ্রেশড ডিজাইনে (প্রতিটি কার্ডে AgriStack লোগো সহ) 600 DPI CR80 কার্ড তৈরি ও ডাউনলোড।"
+              onOpenSubscription={() => navigate('subscription')}
+            >
+              <FarmerNewDesignStudio onOpenSubscription={() => navigate('subscription')} />
             </PaidToolGate>
           )}
           {section === 'pdf-tools' && (
@@ -331,6 +374,15 @@ function AppShell() {
               <TemplatesStudio onOpenSubscription={() => navigate('subscription')} />
             </PaidToolGate>
           )}
+          {section === 'marriage-card' && (
+            <PaidToolGate
+              toolName="বিয়ের কার্ড মেকার · Marriage Card Maker"
+              description="৫০টি মৌলিক ডিজাইন (২০ হিন্দু · ২০ মুসলিম · ১০ অন্যান্য) — বাংলা ও ইংরেজি, কাপল ফটো, A4 / 5×7 / WhatsApp PDF, PNG ও JPG।"
+              onOpenSubscription={() => navigate('subscription')}
+            >
+              <MarriageCardStudio />
+            </PaidToolGate>
+          )}
           {section === 'govt-portals' && (
             <PaidToolGate
               toolName="সরকারি ওয়েবসাইট ডিরেক্টরি"
@@ -338,6 +390,15 @@ function AppShell() {
               onOpenSubscription={() => navigate('subscription')}
             >
               <GovtPortalsView />
+            </PaidToolGate>
+          )}
+          {section === 'scheme-forms' && (
+            <PaidToolGate
+              toolName="সরকারি প্রকল্পের ফর্ম"
+              description="অন্নপূর্ণা প্রকল্প সহ বিভিন্ন সরকারি প্রকল্পের আপলোড করা আবেদনপত্র সরাসরি ডাউনলোড করুন।"
+              onOpenSubscription={() => navigate('subscription')}
+            >
+              <GovtSchemeFormsView />
             </PaidToolGate>
           )}
           {section === 'forms-guides' && (
