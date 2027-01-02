@@ -45,6 +45,7 @@ import {
 } from '../../lib/cloudVault';
 import {
   approveRequestClient,
+  checkCustomerCloudLoginStatus,
   createCustomerClient,
   deleteCustomerClient,
   exportLocalSnapshot,
@@ -89,6 +90,8 @@ interface CreatedCustomerSummary {
   phone: string;
   expiryDate: string;
   passwordChanged?: boolean;
+  cloudSynced?: boolean;
+  cloudError?: string;
 }
 
 export function AdminDashboard() {
@@ -108,6 +111,7 @@ export function AdminDashboard() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<SubscriberRecord | null>(null);
   const [lastCreated, setLastCreated] = useState<CreatedCustomerSummary | null>(null);
+  const [cloudStatusMap, setCloudStatusMap] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!user) {
@@ -139,6 +143,18 @@ export function AdminDashboard() {
 
       setWorkLogs(data.workLogs);
       setBanner(data.banner);
+
+      // Verify live cross-device login presence in Firestore (bounded to 60 users)
+      void (async () => {
+        const subset = subs.slice(0, 60);
+        const entries = await Promise.all(
+          subset.map(async (s) => {
+            const ok = await checkCustomerCloudLoginStatus(s.phone);
+            return [s.id, ok] as const;
+          })
+        );
+        setCloudStatusMap(Object.fromEntries(entries));
+      })();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'ডেটা লোড করা যায়নি।');
     } finally {
@@ -550,8 +566,14 @@ export function AdminDashboard() {
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-mono text-xs font-semibold text-slate-900">{sub.phone}</div>
-                          <div className="text-[11px] text-slate-500">
-                            {sub.linkedUid ? 'পাসওয়ার্ড সেট আছে' : 'পাসওয়ার্ড দিন (Edit)'}
+                          <div className="text-[11px] font-medium">
+                            {cloudStatusMap[sub.id] === true ? (
+                              <span className="text-green-700">✓ ক্লাউডে চালু (সব ডিভাইস)</span>
+                            ) : cloudStatusMap[sub.id] === false ? (
+                              <span className="text-amber-700">⚠ ক্লাউডে নেই · Edit করুন</span>
+                            ) : (
+                              <span className="text-slate-400">যাচাই হচ্ছে...</span>
+                            )}
                           </div>
                         </td>
                         <td className="py-3 px-4">
@@ -753,8 +775,18 @@ export function AdminDashboard() {
           onClose={() => setModalOpen(false)}
           onSaved={async (summary) => {
             setModalOpen(false);
-            if (summary) setLastCreated(summary);
             await loadAll();
+            if (summary) {
+              if (summary.cloudSynced === false) {
+                setLastCreated(null);
+                setActionError(
+                  summary.cloudError ||
+                    'ইউজার শুধু এই ব্রাউজারে সেভ হয়েছে। অন্য মোবাইল থেকে লগইনের জন্য Google ক্লাউড সিঙ্ক চালু করে Edit → পাসওয়ার্ডটি আবার সেভ করুন।'
+                );
+              } else {
+                setLastCreated(summary);
+              }
+            }
           }}
         />
       )}
@@ -1304,6 +1336,26 @@ function SubscriberFormModal({
   const [paymentNote, setPaymentNote] = useState(editing?.paymentNote ?? '');
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
+  const [cloudConnected, setCloudConnected] = useState(() => isCloudAdminConnected());
+  const [connectingGoogle, setConnectingGoogle] = useState(false);
+
+  const connectGoogleInsideModal = async () => {
+    setErr('');
+    setConnectingGoogle(true);
+    try {
+      const u = await signInWithGoogle();
+      if (!u.emailVerified || !isFirebaseAdminEmail(u.email)) {
+        await logOutFirebase();
+        setErr(`শুধুমাত্র অ্যাডমিন মালিক (${ADMIN_EMAIL}) কানেক্ট করতে পারবেন।`);
+        return;
+      }
+      setCloudConnected(true);
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Google সাইন ইন ব্যর্থ হয়েছে।');
+    } finally {
+      setConnectingGoogle(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1329,7 +1381,7 @@ function SubscriberFormModal({
     try {
       const normalizedPhone = normalizePhoneDigits(phone);
       if (editing) {
-        await updateCustomerClient(editing.id, {
+        const res = await updateCustomerClient(editing.id, {
           name: name.trim().slice(0, 100),
           phone: normalizedPhone,
           email: email.trim().toLowerCase().slice(0, 120),
@@ -1345,12 +1397,19 @@ function SubscriberFormModal({
         });
         await onSaved(
           loginPassword
-            ? { name: name.trim(), phone: normalizedPhone, expiryDate, passwordChanged: true }
+            ? {
+                name: name.trim(),
+                phone: normalizedPhone,
+                expiryDate,
+                passwordChanged: true,
+                cloudSynced: res.cloudSynced,
+                cloudError: res.cloudError,
+              }
             : undefined
         );
         scheduleAutoCloudBackup();
       } else {
-        await createCustomerClient({
+        const res = await createCustomerClient({
           name: name.trim().slice(0, 100),
           phone: normalizedPhone,
           password: loginPassword,
@@ -1365,7 +1424,13 @@ function SubscriberFormModal({
           paymentNote: paymentNote.trim().slice(0, 250),
           recordedBy: 'ADMIN',
         });
-        await onSaved({ name: name.trim(), phone: normalizedPhone, expiryDate });
+        await onSaved({
+          name: name.trim(),
+          phone: normalizedPhone,
+          expiryDate,
+          cloudSynced: res.cloudSynced,
+          cloudError: res.cloudError,
+        });
         scheduleAutoCloudBackup();
       }
     } catch (error) {
@@ -1390,9 +1455,20 @@ function SubscriberFormModal({
           </button>
         </div>
 
-        {!isCloudAdminConnected() && (
-          <div className="bg-amber-50 border border-amber-300 text-amber-950 text-xs rounded-xl px-3.5 py-2.5 leading-relaxed">
-            <strong>গুরুত্বপূর্ণ:</strong> আপনি এখন Google ক্লাউড সিঙ্কে কানেক্টেড নন। গ্রাহকরা যাতে অন্য মোবাইল/কম্পিউটার থেকে লগইন করতে পারেন, তার জন্য <strong>পাসওয়ার্ড ও সেটিংস</strong> ট্যাব থেকে একবার Google কানেক্ট করে ইউজারের পাসওয়ার্ড সেভ করুন।
+        {!cloudConnected && (
+          <div className="bg-amber-50 border border-amber-300 text-amber-950 text-xs rounded-xl px-3.5 py-3 space-y-2 leading-relaxed">
+            <div>
+              <strong>গুরুত্বপূর্ণ:</strong> Google ক্লাউড সিঙ্ক চালু না থাকলে অন্য মোবাইল/কম্পিউটার থেকে ইউজার লগইন করতে পারবে না।
+            </div>
+            <button
+              type="button"
+              disabled={connectingGoogle}
+              onClick={() => void connectGoogleInsideModal()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white rounded-lg disabled:bg-slate-300"
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              {connectingGoogle ? 'কানেক্ট হচ্ছে...' : 'এখনই Google কানেক্ট করুন'}
+            </button>
           </div>
         )}
 

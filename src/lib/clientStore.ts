@@ -560,11 +560,42 @@ async function deriveAesKeyFromPassword(password: string, saltBytes: Uint8Array<
   );
 }
 
+async function waitForVerifiedCloudAdmin() {
+  try {
+    if (typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+  } catch {
+    // ignore
+  }
+  const u = auth.currentUser;
+  if (!u || !u.emailVerified || !u.email || u.email.trim().toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+    return null;
+  }
+  return u;
+}
+
+export async function checkCustomerCloudLoginStatus(phone: string): Promise<boolean> {
+  try {
+    const loginKey = await computeCustomerLoginKey(phone);
+    const snap = await getDoc(doc(db, 'customerLogins', loginKey));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
 async function publishCustomerLoginRecord(
   sub: SubscriberRecord,
   password: string
-): Promise<boolean> {
-  if (!isSignedInCloudAdmin() || !auth.currentUser) return false;
+): Promise<{ ok: boolean; error?: string }> {
+  const adminUser = await waitForVerifiedCloudAdmin();
+  if (!adminUser) {
+    return {
+      ok: false,
+      error: 'Google ক্লাউড সিঙ্ক চালু নেই। প্রথমে মালিকের Google অ্যাকাউন্ট দিয়ে সাইন ইন করুন।',
+    };
+  }
   try {
     const loginKey = await computeCustomerLoginKey(sub.phone);
     const saltBytes = crypto.getRandomValues(new Uint8Array(16));
@@ -593,21 +624,27 @@ async function publishCustomerLoginRecord(
     );
     const payload = bytesToBase64(new Uint8Array(cipherBuf));
     if (payload.length > 8000) {
-      throw new Error('Customer profile payload too large');
+      return { ok: false, error: 'ইউজারের তথ্য অনেক বড় হয়ে গেছে (নোট/ঠিকানা ছোট করুন)।' };
     }
+    const safeExpiry =
+      /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(sub.expiryDate) ? sub.expiryDate : todayIso();
     await setDoc(doc(db, 'customerLogins', loginKey), {
       salt: bytesToHex(saltBytes),
       iv: bytesToHex(ivBytes),
       payload,
       status: sub.status,
-      expiryDate: sub.expiryDate,
-      updatedBy: auth.currentUser.uid,
+      expiryDate: safeExpiry,
+      updatedBy: adminUser.uid,
       updatedAt: serverTimestamp(),
     });
-    return true;
+    return { ok: true };
   } catch (err) {
-    console.warn('Could not sync customer login to Firestore:', err instanceof Error ? err.message : err);
-    return false;
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('Could not sync customer login to Firestore:', msg);
+    return {
+      ok: false,
+      error: `ক্লাউডে সেভ ব্যর্থ হয়েছে (${msg})।`,
+    };
   }
 }
 
@@ -615,18 +652,25 @@ async function updateCustomerLoginMeta(
   phone: string,
   status: SubscriptionStatus,
   expiryDate: string
-): Promise<void> {
-  if (!isSignedInCloudAdmin() || !auth.currentUser) return;
+): Promise<{ ok: boolean; error?: string }> {
+  const adminUser = await waitForVerifiedCloudAdmin();
+  if (!adminUser) {
+    return { ok: false, error: 'Google ক্লাউড সিঙ্ক চালু নেই।' };
+  }
   try {
     const loginKey = await computeCustomerLoginKey(phone);
+    const safeExpiry =
+      /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(expiryDate) ? expiryDate : todayIso();
     await updateDoc(doc(db, 'customerLogins', loginKey), {
       status,
-      expiryDate,
-      updatedBy: auth.currentUser.uid,
+      expiryDate: safeExpiry,
+      updatedBy: adminUser.uid,
       updatedAt: serverTimestamp(),
     });
-  } catch {
-    // Doc may not exist yet for legacy users without a re-saved password
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
   }
 }
 
@@ -757,7 +801,7 @@ export async function createCustomerClient(input: {
   paymentMethod: PaymentMethod;
   paymentNote: string;
   recordedBy: string;
-}): Promise<{ subscriber: SubscriberRecord; cloudSynced: boolean }> {
+}): Promise<{ subscriber: SubscriberRecord; cloudSynced: boolean; cloudError?: string }> {
   const store = readStore();
   const normalizedPhone = normalizePhoneDigits(input.phone);
   if (store.subscribers.some((s) => normalizePhoneDigits(s.phone) === normalizedPhone)) {
@@ -785,6 +829,10 @@ export async function createCustomerClient(input: {
     createdAt: nowIso,
     updatedAt: nowIso,
   };
+  const syncRes = await publishCustomerLoginRecord(stripPasswordFields(sub), input.password);
+  if (syncRes.ok) {
+    sub.linkedUid = 'cloud';
+  }
   store.subscribers.unshift(sub);
   if (input.amountPaid > 0) {
     store.payments.unshift({
@@ -802,9 +850,11 @@ export async function createCustomerClient(input: {
     });
   }
   writeStore(store);
-  const cleanSub = stripPasswordFields(sub);
-  const cloudSynced = await publishCustomerLoginRecord(cleanSub, input.password);
-  return { subscriber: cleanSub, cloudSynced };
+  return {
+    subscriber: stripPasswordFields(sub),
+    cloudSynced: syncRes.ok,
+    cloudError: syncRes.error,
+  };
 }
 
 export async function updateCustomerClient(
@@ -823,7 +873,7 @@ export async function updateCustomerClient(
     paymentNote: string;
     newPassword: string;
   }>
-): Promise<{ subscriber: SubscriberRecord; cloudSynced: boolean }> {
+): Promise<{ subscriber: SubscriberRecord; cloudSynced: boolean; cloudError?: string }> {
   const store = readStore();
   const idx = store.subscribers.findIndex((s) => s.id === id);
   if (idx === -1) throw new Error('ইউজার পাওয়া যায়নি।');
@@ -853,22 +903,31 @@ export async function updateCustomerClient(
     passwordHash,
     updatedAt: new Date().toISOString(),
   };
-  store.subscribers[idx] = updated;
-  writeStore(store);
 
   const cleanSub = stripPasswordFields(updated);
   const newPhone = normalizePhoneDigits(cleanSub.phone);
   let cloudSynced = false;
+  let cloudError: string | undefined;
   if (patch.newPassword) {
     if (oldPhone !== newPhone) {
       await deleteCustomerLoginRecord(oldPhone);
     }
-    cloudSynced = await publishCustomerLoginRecord(cleanSub, patch.newPassword);
+    const syncRes = await publishCustomerLoginRecord(cleanSub, patch.newPassword);
+    cloudSynced = syncRes.ok;
+    cloudError = syncRes.error;
+    if (syncRes.ok) {
+      updated.linkedUid = 'cloud';
+    }
   } else if (patch.status !== undefined || patch.expiryDate !== undefined) {
-    await updateCustomerLoginMeta(newPhone, cleanSub.status, cleanSub.expiryDate);
-    cloudSynced = isSignedInCloudAdmin();
+    const metaRes = await updateCustomerLoginMeta(newPhone, cleanSub.status, cleanSub.expiryDate);
+    cloudSynced = metaRes.ok;
+    cloudError = metaRes.error;
   }
-  return { subscriber: cleanSub, cloudSynced };
+
+  store.subscribers[idx] = updated;
+  writeStore(store);
+
+  return { subscriber: stripPasswordFields(updated), cloudSynced, cloudError };
 }
 
 export function renewCustomerClient(id: string, recordedBy: string, days = 30, amount = 30): void {
